@@ -79,7 +79,7 @@ const openTools = () => {
 };
 const openReference = () => {
   openTools();
-  fireEvent.click(screen.getByText(/^本次参考/));
+  fireEvent.click(screen.getByText(/^知识库/));
 };
 const waitForTasks = () =>
   waitFor(() => expect(send.mock.calls.some(([name]) => name === 'agent.list')).toBe(true));
@@ -183,7 +183,7 @@ it('未接原生时不读写任务，不展示假任务', () => {
   useBridgeStore.setState({ status: 'unavailable', snapshot: null });
   mount();
   openTools();
-  expect(screen.getByRole('button', { name: '仅保存' })).toBeDisabled();
+  expect(screen.queryByRole('button', { name: '仅保存' })).not.toBeInTheDocument();
   expect(send).not.toHaveBeenCalled();
   fireEvent.keyDown(window, { key: 'Escape' });
   openAccount();
@@ -268,9 +268,12 @@ it('输入框按内容自动增高、达到上限滚动，清空后恢复单行'
     configurable: true,
     get: () => scrollHeight,
   });
-  const computedStyle = vi
-    .spyOn(window, 'getComputedStyle')
-    .mockReturnValue({ maxHeight: '120px' } as CSSStyleDeclaration);
+  const computedStyle = vi.spyOn(window, 'getComputedStyle').mockReturnValue({
+    maxHeight: '120px',
+    lineHeight: '24px',
+    paddingTop: '8px',
+    paddingBottom: '8px',
+  } as CSSStyleDeclaration);
 
   try {
     fireEvent.change(input, { target: { value: '第一行\n第二行' } });
@@ -316,8 +319,8 @@ it('麦克风和发送为图标，低频保存藏在加号工具面板', () => {
   expect(trigger).toHaveAttribute('aria-expanded', 'false');
   fireEvent.click(trigger);
   expect(trigger).toHaveAttribute('aria-expanded', 'true');
-  expect(screen.getByRole('dialog', { name: '输入选项' })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: '仅保存' })).toBeInTheDocument();
+  expect(screen.getByRole('dialog', { name: '添加到对话' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '仅保存' })).not.toBeInTheDocument();
 });
 
 it('输入工具面板通过 body Portal 呈现，Esc 关闭并归还焦点', () => {
@@ -325,14 +328,14 @@ it('输入工具面板通过 body Portal 呈现，Esc 关闭并归还焦点', ()
   mount();
   const trigger = screen.getByRole('button', { name: '更多输入选项' });
   fireEvent.click(trigger);
-  const dialog = screen.getByRole('dialog', { name: '输入选项' });
+  const dialog = screen.getByRole('dialog', { name: '添加到对话' });
   expect(dialog.parentElement?.parentElement).toBe(document.body);
   const close = screen.getByRole('button', { name: '关闭输入选项' });
   expect(close).toHaveFocus();
   fireEvent.keyDown(window, { key: 'Tab', shiftKey: true });
   expect(dialog).toContainElement(document.activeElement as HTMLElement);
   fireEvent.keyDown(window, { key: 'Escape' });
-  expect(screen.queryByRole('dialog', { name: '输入选项' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('dialog', { name: '添加到对话' })).not.toBeInTheDocument();
   expect(trigger).toHaveFocus();
 });
 
@@ -342,7 +345,7 @@ it('输入工具面板支持背景关闭，关闭后焦点仍回到加号', () =
   const trigger = screen.getByRole('button', { name: '更多输入选项' });
   fireEvent.click(trigger);
   fireEvent.click(screen.getByRole('button', { name: '关闭输入选项背景' }));
-  expect(screen.queryByRole('dialog', { name: '输入选项' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('dialog', { name: '添加到对话' })).not.toBeInTheDocument();
   expect(trigger).toHaveFocus();
 });
 
@@ -431,7 +434,7 @@ it('修改草稿后不误用旧幂等键，空白和超长输入不保存', asyn
   const field = screen.getByLabelText('给流萤的消息');
   fireEvent.change(field, { target: { value: '  ' } });
   openTools();
-  expect(screen.getByRole('button', { name: '仅保存' })).toBeDisabled();
+  expect(screen.queryByRole('button', { name: '仅保存' })).not.toBeInTheDocument();
   fireEvent.keyDown(window, { key: 'Escape' });
   fireEvent.change(field, { target: { value: '字'.repeat(2001) } });
   openTools();
@@ -602,4 +605,45 @@ it('分页读取后续任务，重复点加载只产生一个分页请求', asyn
   await act(async () => resolve(accepted({ ...page([summary]), offset: 20, totalItems: 21 })));
   expect(screen.getByRole('button', { name: '查看任务：今晚轻松跑' })).toBeVisible();
   expect(screen.queryByRole('button', { name: '加载更多任务' })).not.toBeInTheDocument();
+});
+
+it('展开训练记录后才读取，选择时保留草稿并可移除引用', async () => {
+  send.mockImplementation(async (name: string) =>
+    accepted(
+      name === 'history.query'
+        ? {
+            commandId,
+            page: 1,
+            pageSize: 10,
+            totalItems: 1,
+            hasNextPage: false,
+            items: [
+              {
+                id,
+                startedAt: '2026-08-26T12:00:00Z',
+                endedAt: null,
+                distanceMeters: 5020,
+                durationSeconds: 1800,
+                averagePaceSecPerKm: null,
+                averageHeartRate: null,
+                averageCadence: null,
+              },
+            ],
+          }
+        : page(),
+    ),
+  );
+  mount();
+  const composer = screen.getByRole('textbox');
+  fireEvent.change(composer, { target: { value: '保留这条草稿' } });
+  openTools();
+  expect(send).not.toHaveBeenCalledWith('history.query', expect.anything());
+  const summary = screen.getByText('训练记录');
+  const details = summary.closest('details')!;
+  details.open = true;
+  fireEvent(details, new Event('toggle'));
+  fireEvent.click(await screen.findByRole('button', { name: /5\.02 公里/ }));
+  expect(screen.getByRole('textbox')).toHaveValue('保留这条草稿');
+  fireEvent.click(screen.getByRole('button', { name: '移除跑步摘要' }));
+  expect(screen.queryByRole('button', { name: '移除跑步摘要' })).not.toBeInTheDocument();
 });

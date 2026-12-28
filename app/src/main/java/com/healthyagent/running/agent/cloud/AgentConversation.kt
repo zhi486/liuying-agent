@@ -15,8 +15,23 @@ data class AgentConversation(
     @ColumnInfo(defaultValue = "NULL") val archivedAtMillis: Long? = null,
 )
 
+/** 只作本地展示，不进入后续模型上下文。删除所属会话时一并清除。 */
+@Entity(tableName = "agent_attachment_turns",
+    foreignKeys = [ForeignKey(entity = AgentConversation::class, parentColumns = ["id"],
+        childColumns = ["conversationId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index(value = ["conversationId", "atMillis"])])
+data class AttachmentTurn(
+    @PrimaryKey val id: String, val conversationId: String, val filename: String,
+    val question: String, val answer: String, val atMillis: Long,
+)
+
 @Dao
 abstract class AgentConversationDao {
+    @Insert abstract suspend fun insertAttachment(turn: AttachmentTurn)
+    @Query("SELECT * FROM agent_attachment_turns WHERE conversationId = :id ORDER BY atMillis DESC, id DESC LIMIT 10")
+    abstract suspend fun attachments(id: String): List<AttachmentTurn>
+    @Query("UPDATE agent_conversations SET updatedAtMillis = MAX(updatedAtMillis, :now) WHERE id = :id")
+    abstract suspend fun touch(id: String, now: Long)
     @Insert protected abstract suspend fun insert(row: AgentConversation)
     @Query("SELECT * FROM agent_conversations WHERE id = :id")
     protected abstract suspend fun byId(id: String): AgentConversation?
@@ -30,6 +45,11 @@ abstract class AgentConversationDao {
     protected abstract suspend fun renameRow(id: String, title: String, now: Long)
 
     suspend fun list(identity: CloudTaskIdentity) = rows(identity.origin, identity.ownerId, identity.deviceId, identity.credentialRef)
+    // 最多读取两条，保留重复选中时 singleOrNull 的行为。
+    @Query("SELECT * FROM agent_conversations WHERE selected = 1 AND origin = :origin AND ownerId = :ownerId AND deviceId = :deviceId AND credentialRef = :credentialRef LIMIT 2")
+    protected abstract suspend fun selectedRows(origin: String, ownerId: String, deviceId: String, credentialRef: String): List<AgentConversation>
+    suspend fun selected(identity: CloudTaskIdentity) =
+        selectedRows(identity.origin, identity.ownerId, identity.deviceId, identity.credentialRef).singleOrNull()
     suspend fun find(identity: CloudTaskIdentity, id: String) = byId(id)?.takeIf { it.identity == identity }
 
     @Transaction

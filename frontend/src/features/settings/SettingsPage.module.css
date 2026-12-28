@@ -1,5 +1,6 @@
 .pageMeta {
   display: flex;
+  min-height: 44px;
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
@@ -7,6 +8,15 @@
 
 .pageMeta > p {
   margin-bottom: 0;
+}
+
+.activeRunReturn {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  color: var(--accent);
+  font-size: 0.8rem;
+  font-weight: 700;
 }
 
 .syncState {
@@ -53,8 +63,8 @@
   margin: 0;
   overflow: hidden;
   font-size: 0.78rem;
-  font-weight: 720;
-  line-height: 1.35;
+  font-weight: var(--weight-heading);
+  line-height: var(--leading-heading);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -68,9 +78,10 @@
 
 .agentLinksSurface {
   overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--line) 90%, transparent);
+  border: 1px solid var(--glass-border);
   border-radius: var(--radius-card);
   background: var(--glass-strong);
+  background-image: var(--brand-selection-fill);
   box-shadow:
     inset 0 1px 0 color-mix(in srgb, white 24%, transparent),
     0 1rem 2.4rem -2.2rem var(--shadow-strong);
@@ -114,7 +125,7 @@
 
 .agentLink:focus-visible {
   position: relative;
-  outline: 2px solid var(--accent);
+  outline: var(--focus-ring-width) solid var(--accent);
   outline-offset: -3px;
   background: color-mix(in srgb, var(--accent-soft) 58%, transparent);
 }
@@ -191,14 +202,14 @@
   background: var(--accent-soft);
   color: var(--text-muted);
   font-size: 0.74rem;
-  line-height: 1.65;
+  line-height: var(--leading-body);
 }
 
 .themeCanvasWindow {
   margin-top: 1rem;
-  padding: 0.34rem;
+  padding: 0.75rem;
   overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--line) 88%, transparent);
+  border: 1px solid var(--glass-border);
   border-radius: var(--radius-card);
   background: var(--glass-strong);
   box-shadow:
@@ -266,7 +277,7 @@
 }
 
 .themeCanvasOption:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: var(--focus-ring-width) solid var(--accent);
   outline-offset: -3px;
 }
 
@@ -295,8 +306,8 @@
 .themeCanvasCaption strong {
   overflow: hidden;
   font-size: 0.64rem;
-  font-weight: 700;
-  line-height: 1.35;
+  font-weight: var(--weight-strong);
+  line-height: var(--leading-heading);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -307,7 +318,7 @@
 }
 
 .themeMiniCanvas {
-  --mini-bg: #f4f6f3;
+  --mini-bg: var(--light-page-white);
   --mini-surface: rgba(255, 255, 255, 0.9);
   --mini-line: #dce3dd;
   --mini-text: #1b201c;
@@ -328,7 +339,7 @@
 }
 
 .themeMiniMorning {
-  --mini-bg: #f4f6f3;
+  --mini-bg: var(--light-page-white);
   --mini-surface: rgba(255, 255, 255, 0.9);
   --mini-line: #dce3dd;
   --mini-text: #1b201c;
@@ -505,8 +516,8 @@
 
 .fieldGrid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.75rem;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
   margin-top: 1rem;
 }
 
@@ -515,45 +526,42 @@
   min-width: 0;
   flex-direction: column;
   gap: 0.42rem;
-  padding: 0.85rem;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  background: var(--canvas-raised);
-  color: var(--text-muted);
-  font-size: 0.85rem;
+  color: var(--text);
+  font-size: 0.9rem;
 }
 
-.fieldGrid input:not([type='checkbox']),
-.fieldGrid select {
+.fieldGrid input:not([type='checkbox']) {
   width: 100%;
-  min-height: 2.75rem;
-  padding: 0.55rem 0.65rem;
+  min-height: var(--control-min);
+  padding: 0.7rem 0.875rem;
   border: 1px solid var(--line);
   border-radius: var(--radius-input);
   outline: none;
   background: var(--surface);
   color: var(--text);
   font-family: var(--font-numeric);
-  font-size: 0.88rem;
+  font-size: var(--text-field-value);
 }
 
-.fieldGrid input:focus,
-.fieldGrid select:focus {
+.fieldGrid input:focus {
   border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent-soft);
+  box-shadow: 0 0 0 var(--focus-ring-width) var(--accent-soft);
 }
 
 .fieldGrid input:disabled {
-  opacity: 0.45;
+  opacity: var(--field-disabled-opacity);
 }
 
 .fieldGrid small {
   color: var(--text-faint);
-  font-size: 0.75rem;
-  line-height: 1.45;
+  font-size: var(--text-caption);
+  line-height: var(--leading-caption);
 }
 
 .switchRow {
+  display: flex;
+  min-width: 0;
+  gap: var(--space-3);
   grid-column: 1 / -1;
   flex-direction: row !important;
   align-items: center;
@@ -562,6 +570,7 @@
 
 .switchRow > span:not(:global(.choice-control)) {
   display: flex;
+  min-width: 0;
   flex-direction: column;
   gap: 0.3rem;
 }
@@ -575,12 +584,12 @@
 
 .voiceToggleState {
   color: var(--text-muted);
-  font-size: 0.75rem;
+  font-size: var(--text-caption);
   white-space: nowrap;
 }
 
 @media (max-width: 360px) {
-  .switchRow:has(.voiceToggleControl) {
+  .switchRow {
     flex-wrap: wrap;
     gap: 0.5rem;
   }
@@ -618,18 +627,12 @@
 .stateCard p {
   margin: 0;
   color: var(--text-muted);
-  font-size: 0.75rem;
-  line-height: 1.65;
+  font-size: var(--text-caption);
+  line-height: var(--leading-body);
 }
 
 .stateCard button {
   padding: 0 1rem;
-}
-
-@media (max-width: 390px) {
-  .fieldGrid {
-    grid-template-columns: 1fr;
-  }
 }
 
 @media (max-width: 340px) {
@@ -676,4 +679,141 @@
   gap: 1rem;
   border-bottom: 1px solid var(--line);
   font-size: 0.85rem;
+}
+
+.knowledgePreferences[data-loading] label > :last-child,
+.agentLinksSection[data-loading] :is(.agentLinkTitle, .agentLinkDescription) {
+  border-radius: var(--radius-inset);
+  background: color-mix(in srgb, var(--text) 12%, var(--surface));
+  color: transparent;
+}
+
+.knowledgePreferences[data-loading] label > :last-child > * {
+  visibility: hidden;
+}
+
+.settingsDetails {
+  display: contents;
+}
+
+.companionStatus {
+  min-height: 1.5em;
+}
+
+.settingsDetails[data-loading]
+  :is(input, .picker, .voiceToggleState, .companionStatus, .companionConfig) {
+  color: transparent;
+  background-color: color-mix(in srgb, var(--text) 12%, var(--surface));
+}
+
+.settingsDetails[data-loading] input::placeholder {
+  color: transparent;
+}
+
+.settingsDetails[data-loading] .themeCanvasOptions {
+  opacity: 0.56;
+}
+
+.settingsDetails[data-loading] :is(:global(.choice-visual), .saveButton) {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--text) 12%, var(--surface));
+  color: transparent;
+}
+
+.settingsDetails[data-loading] :global(.choice-visual)::after {
+  visibility: hidden;
+}
+
+.settingsDetails .switchRow {
+  padding-block: 0.75rem;
+}
+.settingsDetails .switchRow small,
+.settingsDetails .companionConfig + p:not(.error),
+.fieldGrid small {
+  font-size: 0.8rem;
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+.settingsDetails .companionConfig,
+.form .saveButton,
+.picker,
+.choiceSheet button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 48px;
+  padding: 0.75rem 1rem;
+  border-radius: var(--radius-button);
+  border: 0;
+  background: var(--canvas-raised);
+  color: var(--text);
+  font-size: 0.94rem;
+}
+.form .saveButton:enabled {
+  background: var(--brand-action-fill);
+  color: var(--brand-action-ink);
+}
+.form .picker,
+.settingsDetails .companionConfig {
+  border: 1px solid var(--line);
+}
+.picker span {
+  margin-left: auto;
+  color: var(--text-muted);
+}
+.choiceSheet {
+  position: fixed;
+  inset: auto 0 0;
+  width: min(100%, 32rem);
+  max-width: 100%;
+  max-height: 85dvh;
+  margin: 0 auto;
+  padding: 0;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-card) var(--radius-card) 0 0;
+  background: var(--brand-sidebar-daylight), var(--glass-strong);
+  color: var(--text);
+  backdrop-filter: blur(var(--blur-glass));
+  overscroll-behavior: contain;
+}
+.choiceSheet::backdrop {
+  background: rgb(0 0 0 / 32%);
+}
+.choiceSheet > div {
+  padding: 1rem 1rem calc(1rem + env(safe-area-inset-bottom));
+}
+.choiceSheet header,
+.choiceSheet div > button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.choiceSheet header {
+  padding-left: 0.75rem;
+  margin-bottom: 0.5rem;
+  font-size: 1.15rem;
+}
+.choiceSheet header button {
+  width: 48px;
+  border-radius: var(--radius-circle);
+  padding: 0;
+}
+.choiceSheet div > button {
+  margin-top: 0.375rem;
+  background: var(--glass-strong);
+}
+.choiceSheet button[aria-pressed='true'] {
+  background: var(--brand-selection-fill);
+  color: var(--text);
+}
+
+:global([data-theme='night']) .choiceSheet {
+  background: var(--glass-strong);
+}
+
+:global(.app-shell-page):has(.settingsDetails) > :global(.app-back-navigation) {
+  position: relative;
+  top: auto;
 }

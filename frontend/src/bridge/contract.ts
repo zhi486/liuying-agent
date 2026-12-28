@@ -18,9 +18,14 @@ export type CommandName =
   | 'cloud.retryConversationCleanup'
   | 'cloud.configure'
   | 'cloud.prepare'
+  | 'attachment.pick'
+  | 'attachment.discard'
+  | 'attachment.ask'
   | 'cloud.confirm'
   | 'cloud.send'
   | 'cloud.chatConsent'
+  | 'cloud.summaryConsent'
+  | 'cloud.summaryEstimates'
   | 'cloud.memoryAuthorization'
   | 'cloud.memoryConsent'
   | 'cloud.discard'
@@ -90,6 +95,7 @@ export interface AppSnapshot {
     startedAt: string | null;
     targetPaceSecPerKm: number | null;
     targetDistanceMeters: number | null;
+    routePreview?: { x: number; y: number }[];
   };
   metrics: {
     heartRate: number | null;
@@ -269,6 +275,9 @@ export interface CommandBodyMap extends McpCommandBodies {
   'cloud.deleteConversation': { conversationId: string | null; confirmed: true };
   'cloud.retryConversationCleanup': Record<string, never>;
   'cloud.configure': Record<string, never>;
+  'attachment.pick': Record<string, never>;
+  'attachment.discard': { token: string };
+  'attachment.ask': { token: string; question: string; approved: true };
   'cloud.prepare': {
     prompt: string;
     conversationId?: string;
@@ -283,6 +292,8 @@ export interface CommandBodyMap extends McpCommandBodies {
   'cloud.confirm': { token: string; approved: true };
   'cloud.send': { token: string };
   'cloud.chatConsent': { identityToken: string; enabled: boolean };
+  'cloud.summaryEstimates': Record<string, never>;
+  'cloud.summaryConsent': { identityToken: string; enabled: boolean };
   'cloud.memoryAuthorization': Record<string, never>;
   'cloud.memoryConsent': { identityToken: string; enabled: boolean; factsAllowed?: boolean };
   'cloud.discard': { token: string };

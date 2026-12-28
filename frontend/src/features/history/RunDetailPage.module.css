@@ -37,7 +37,7 @@
 }
 .metrics dd small {
   font-size: 0.6rem;
-  font-weight: 400;
+  font-weight: var(--weight-regular);
   color: var(--text-muted);
 }
 .sectionHeader {
@@ -57,7 +57,7 @@
   background: transparent;
   color: var(--text-muted);
   font: inherit;
-  font-size: 0.75rem;
+  font-size: var(--text-caption);
   cursor: pointer;
 }
 .section h2,
@@ -72,7 +72,7 @@
   width: 100%;
   border-collapse: separate;
   border-spacing: 0;
-  font-size: 0.75rem;
+  font-size: var(--text-caption);
   font-variant-numeric: tabular-nums;
 }
 .tableScroll th,
@@ -88,7 +88,7 @@
   color: var(--text-muted);
 }
 .tableScroll th {
-  font-weight: 400;
+  font-weight: var(--weight-regular);
 }
 .tableScroll small {
   font-size: 0.55rem;
@@ -136,8 +136,8 @@
   z-index: 2;
   display: block;
   margin: 0 -0.35rem 1rem auto;
-  width: 44px;
-  height: 44px;
+  width: var(--icon-button-size);
+  height: var(--icon-button-size);
   border: 0;
   border-radius: var(--radius-circle);
   font-size: 2rem;
@@ -158,13 +158,13 @@
 }
 .recap p {
   font-size: 0.85rem;
-  line-height: 1.8;
+  line-height: var(--leading-reading);
 }
 .muted,
 .notice {
   color: var(--text-muted);
   font-size: 0.8rem;
-  line-height: 1.7;
+  line-height: var(--leading-message);
 }
 .notice {
   margin-top: 1rem;

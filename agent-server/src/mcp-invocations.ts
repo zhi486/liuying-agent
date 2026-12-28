@@ -176,7 +176,7 @@ export async function createMcpInvocations(options: Options & { execution: Execu
           c.db.prepare(`INSERT OR IGNORE INTO agent_mcp_invocations
             (id,owner_id,device_id,task_id,execution_hash,call_id,service_id,endpoint,service_revision,catalog_fingerprint,
              model_name,tool_name,mode,arguments_digest,intent_digest,status,created_at,expires_at)
-            SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,${time},MIN(t.deadline_at,d.expires_at)
+            SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,${time},MIN(t.deadline_at,d.expires_at,${time} + 30000)
             FROM agent_cloud_tasks t JOIN agent_devices d ON d.id = t.device_id AND d.owner_id = t.owner_id
             WHERE t.id = ? AND ${authority.sql}
             AND (SELECT COUNT(*) FROM agent_mcp_invocations WHERE task_id = ?) < 6`)

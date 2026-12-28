@@ -18,13 +18,15 @@
     "test:unit": "vitest run",
     "build": "vite build",
     "verify:bundle": "node scripts/verify-bundle.mjs",
+    "verify:design-system": "node --test scripts/design-style-contracts.test.mjs scripts/design-token-aliases.test.mjs scripts/design-style-inventory.test.mjs scripts/design-inline-inventory.test.mjs scripts/design-variable-sources.test.mjs && node scripts/verify-design-system.mjs && node scripts/verify-style-inventory.mjs && node scripts/verify-style-inventory.mjs --colors && node scripts/verify-inline-inventory.mjs",
     "test:e2e": "corepack pnpm build && playwright test",
-    "check": "corepack pnpm verify:toolchain && corepack pnpm lint && corepack pnpm format:check && corepack pnpm typecheck && corepack pnpm test:unit && corepack pnpm build"
+    "check": "corepack pnpm verify:toolchain && corepack pnpm verify:design-system && corepack pnpm lint && corepack pnpm format:check && corepack pnpm typecheck && corepack pnpm test:unit && corepack pnpm build"
   },
   "dependencies": {
     "@phosphor-icons/react": "^2.1.10",
     "react": "19.1.1",
     "react-dom": "19.1.1",
+    "react-markdown": "^10.1.0",
     "react-router-dom": "7.8.2",
     "zod": "4.1.5",
     "zustand": "5.0.8"

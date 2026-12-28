@@ -28,7 +28,7 @@ type Dispatch = Readonly<{ name: string; argumentsJson: string; authorize: (sign
 async function withMcpSession<T>(options: Options, run: (session: Session, catalog: McpCatalog) => Promise<T>, dispatch?: Dispatch): Promise<T> {
   const endpoint = normalizeMcpEndpoint(options.endpoint);
   const timeoutMs = options.timeoutMs ?? (dispatch ? 25000 : 10000);
-  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > 30000 || typeof options.send !== 'function')
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > (dispatch ? 35000 : 30000) || typeof options.send !== 'function')
     throw new McpHttpError('invalid_options');
   let phase: FailurePhase = 'initialize';
   const controller = new AbortController();

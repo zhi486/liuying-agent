@@ -23,17 +23,54 @@ data class ConversationSummaryRequest(
     val cost: String,
     val inputTokens: Long?,
     val outputTokens: Long?,
+    @ColumnInfo(defaultValue = "0") val withdrawPending: Boolean = false,
 ) {
     override fun toString() = "ConversationSummaryRequest(摘要与来源已隐藏)"
 }
 
+data class ConversationSummaryUsageTotals(val inputTokens: Long, val outputTokens: Long, val pending: Long, val requests: Long)
+
 @Dao
 abstract class ConversationSummaryRequestDao {
+    @Query("""SELECT COALESCE(SUM(inputTokens), 0) AS inputTokens, COALESCE(SUM(outputTokens), 0) AS outputTokens,
+        COUNT(*) - COUNT(inputTokens) AS pending, COUNT(*) AS requests
+        FROM agent_summary_requests WHERE origin = :origin AND ownerId = :owner AND deviceId = :device
+            AND credentialRef = :credential AND attempted = 1""")
+    abstract suspend fun usageTotals(origin: String, owner: String, device: String, credential: String): ConversationSummaryUsageTotals
+
+    @Query("""SELECT requestId FROM agent_summary_requests WHERE origin = :origin AND ownerId = :owner
+        AND deviceId = :device AND credentialRef = :credential AND attempted = 1
+        ORDER BY createdAtMillis DESC, requestId DESC LIMIT 10""")
+    abstract suspend fun recentUsageIds(origin: String, owner: String, device: String, credential: String): List<String>
+
     @Query("SELECT * FROM agent_summary_requests WHERE requestId = :id")
     abstract suspend fun find(id: String): ConversationSummaryRequest?
 
     @Query("SELECT * FROM agent_summary_requests WHERE origin = :origin AND ownerId = :owner AND deviceId = :device AND credentialRef = :credential AND attempted = 1 AND remoteFinished = 0 ORDER BY createdAtMillis, requestId")
     abstract suspend fun recoverable(origin: String, owner: String, device: String, credential: String): List<ConversationSummaryRequest>
+
+    @Query("""UPDATE agent_summary_requests SET conversationId = NULL, snapshotJson = NULL,
+        sourceIdsJson = NULL, referencesJson = NULL, withdrawPending = attempted, revision = revision + 1
+        WHERE origin = :origin AND ownerId = :owner AND deviceId = :device AND credentialRef = :credential
+            AND conversationId IS NOT NULL""")
+    abstract suspend fun withdrawForIdentity(origin: String, owner: String, device: String, credential: String)
+
+    @Query("""SELECT * FROM agent_summary_requests WHERE origin = :origin AND ownerId = :owner
+        AND deviceId = :device AND credentialRef = :credential AND withdrawPending = 1
+        ORDER BY createdAtMillis, requestId""")
+    abstract suspend fun pendingWithdrawals(origin: String, owner: String, device: String, credential: String): List<ConversationSummaryRequest>
+
+    @Query("UPDATE agent_summary_requests SET withdrawPending = 0 WHERE requestId = :id AND revision = :revision AND withdrawPending = 1")
+    protected abstract suspend fun clearWithdrawal(id: String, revision: Long): Int
+
+    @Transaction
+    open suspend fun confirmWithdrawal(row: ConversationSummaryRequest, result: ConversationSummaryProtocol.Result.Withdrawn): Boolean {
+        val saved = find(row.requestId) ?: return false
+        if (!saved.withdrawPending || saved.revision != row.revision) return false
+        if (!receive(row.identity, row.requestId, row.revision, row.fingerprint, null, result)) return false
+        check(clearWithdrawal(row.requestId, row.revision + 1) == 1)
+        return true
+    }
 
     /** 删除后的最小账本也只能领取原请求查询，不重建正文或准备态。 */
     @Transaction
@@ -65,6 +102,12 @@ abstract class ConversationSummaryRequestDao {
     @Query("SELECT * FROM agent_summary_requests WHERE conversationId = :id")
     protected abstract suspend fun requests(id: String): List<ConversationSummaryRequest>
 
+    // 只作能力探测前的排除条件，正文仍需在发送事务内重新验证。
+    @Query("""SELECT EXISTS(SELECT 1 FROM agent_summary_requests
+        WHERE origin = :origin AND ownerId = :owner AND deviceId = :device AND credentialRef = :credential
+        AND conversationId = :id AND remoteFinished = 1 AND snapshotJson IS NOT NULL)""")
+    abstract suspend fun hasFinishedSnapshot(origin: String, owner: String, device: String, credential: String, id: String): Boolean
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     protected abstract suspend fun insert(row: ConversationSummaryRequest): Long
 
@@ -89,9 +132,13 @@ abstract class ConversationSummaryRequestDao {
     /** 只读正文不领取网络动作；失效永久清正文，结算字段保持不变。 */
     @Transaction
     open suspend fun readCompleted(identity: CloudTaskIdentity, id: String,
-        current: ConversationSummaryPolicy.Candidate?): String? {
+        current: ConversationSummaryPolicy.Candidate?): String? = readCompletedSnapshot(identity, id, current)?.summary
+
+    @Transaction
+    internal open suspend fun readCompletedSnapshot(identity: CloudTaskIdentity, id: String,
+        current: ConversationSummaryPolicy.Candidate?): ConversationSummaryProtocol.Snapshot? {
         val valid = current.takeIf { available(identity, id) }
-        var text: String? = null
+        var completed: ConversationSummaryProtocol.Snapshot? = null
         for (row in requests(id).filter { it.identity == identity }) {
             val snapshot = decode(row)
             if (snapshot.state != ConversationSummaryProtocol.State.COMPLETED) continue
@@ -103,11 +150,11 @@ abstract class ConversationSummaryRequestDao {
             } else {
                 require(row.sourceIdsJson == JsonArray(requireNotNull(valid).sourceIds.map(::JsonPrimitive)).toString())
                 require(row.referencesJson == MemoryContextState(valid.dependencies).row(valid.sourceIds.first()).referencesJson)
-                check(text == null)
-                text = snapshot.summary
+                check(completed == null)
+                completed = snapshot
             }
         }
-        return text
+        return completed
     }
 
     /** current 由可信宿主在同一外层事务内复核；不得接收 Web 提供的有效标记。 */

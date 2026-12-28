@@ -14,6 +14,7 @@ export async function createMcpModelTools(options: {
   db: BudgetDatabase; principal: Principal; execution: { taskId: string; token: string };
   services: readonly { serviceId: string; revision: string }[];
   send: (dispatch: McpDispatch, request: Request, invocation: McpInvocationView) => Promise<Response>;
+  sessionTimeoutMs?: number;
   awaitConfirmation?: (invocation: McpInvocationView, dispatch: McpDispatch, signal: AbortSignal) => Promise<void>;
 }): Promise<McpModelPort> {
   if (!options.services.length || options.services.length > 8 ||
@@ -95,7 +96,7 @@ export async function createMcpModelTools(options: {
           return { status: 'rejected', reason: 'not_authorized' };
         stage = 'http';
         const result = await callMcpHttp({ service: latest, actor: principal.ownerId, revision: dispatch.revision,
-          modelName: dispatch.modelName, arguments: JSON.parse(dispatch.argumentsJson), signal,
+          modelName: dispatch.modelName, arguments: JSON.parse(dispatch.argumentsJson), signal, timeoutMs: options.sessionTimeoutMs ?? 25000,
           send: request => send(dispatch, request, current),
           async authorizeDispatch(actual, currentSignal) {
             if (encodeMcpJson(actual) !== encodeMcpJson(dispatch)) throw new Error('调用意图不匹配');

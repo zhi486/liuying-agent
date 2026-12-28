@@ -167,8 +167,12 @@ internal class CloudPublicDns(
 }
 
 interface CloudTaskApi {
+    suspend fun askAttachment(identity: CloudTaskIdentity, body: String): String = throw CloudTaskFailure("invalid_request")
     val supportsStreaming: Boolean get() = false
     suspend fun events(identity: CloudTaskIdentity, taskId: String, after: Int, consume: suspend (CloudTaskEvent) -> Unit): Unit = throw CloudTaskFailure("invalid_request")
+    suspend fun supportsConversationV2(identity: CloudTaskIdentity): Boolean = false
+    suspend fun supportsSummaryGeneration(identity: CloudTaskIdentity): Boolean = false
+    suspend fun summaryEstimate(identity: CloudTaskIdentity, requestId: String): Long? = null
     suspend fun submit(intent: CloudTaskIntent): CloudTaskResponse
     suspend fun submitSelected(intent: CloudTaskIntent, memoryContext: JsonObject): CloudTaskResponse = throw CloudTaskFailure("invalid_request")
     suspend fun find(identity: CloudTaskIdentity, requestId: String): CloudTaskResponse
@@ -188,6 +192,59 @@ class CloudTaskHttpClient internal constructor(
     constructor(origin: String, credentials: CloudCredentialSource, streaming: Boolean = false) :
         this(origin, credentials, clientBuilder(origin.toHttpUrl()).build(), streaming)
     init { require(origin.toHttpUrl().let { it.isHttps && it.toString() == "$origin/" && it.encodedPath == "/" && it.username.isEmpty() && it.password.isEmpty() && it.query == null && it.fragment == null }) { "云服务地址无效" } }
+
+    override suspend fun supportsConversationV2(identity: CloudTaskIdentity): Boolean =
+        capabilities(identity)?.get("conversationVersions")?.jsonArray?.contains(JsonPrimitive("conversation_v2")) == true
+
+    override suspend fun supportsSummaryGeneration(identity: CloudTaskIdentity): Boolean =
+        capabilities(identity)?.get("summaryGeneration") == JsonPrimitive("summary_v1")
+
+    override suspend fun summaryEstimate(identity: CloudTaskIdentity, requestId: String): Long? {
+        require(CloudTaskResponse.CLOUD_UUID.matches(requestId))
+        return try {
+            exchange(identity, "summaries/$requestId/usage", null, 4096) { text, status ->
+                val value = McpRpcResponse.boundedObject(text, 4096)
+                require(status == 200 && value.keys == setOf("purpose", "currency", "inputTokens",
+                    "outputTokens", "estimatedMicros", "receiptConflict"))
+                require(value["purpose"] == JsonPrimitive("conversation_summary") && value["currency"] == JsonPrimitive("USD"))
+                fun count(key: String): Long? {
+                    val raw = value.getValue(key)
+                    if (raw == JsonNull) return null
+                    val primitive = raw.jsonPrimitive
+                    require(!primitive.isString && primitive.content.matches(Regex("0|[1-9][0-9]*")))
+                    return requireNotNull(primitive.longOrNull).also { require(it in 0..9007199254740991L) }
+                }
+                val input = count("inputTokens")
+                val output = count("outputTokens")
+                val estimate = count("estimatedMicros")
+                require((input == null) == (output == null) && (estimate == null || input != null))
+                when (value["receiptConflict"]) {
+                    JsonPrimitive(true) -> null
+                    JsonPrimitive(false) -> estimate
+                    else -> throw CloudTaskFailure("invalid_response")
+                }
+            }
+        } catch (failure: CloudTaskFailure) {
+            if (failure.code != "not_found") throw failure
+            null
+        }
+    }
+
+    private suspend fun capabilities(identity: CloudTaskIdentity): JsonObject? = try {
+        exchange(identity, "capabilities", null, 4096) { text, status ->
+            val response = McpRpcResponse.boundedObject(text, 4096)
+            val versions = response["conversationVersions"] as? JsonArray
+            if (status != 200 || (response.keys - "summaryGeneration") != setOf("conversationVersions") ||
+                response["summaryGeneration"]?.let { it != JsonPrimitive("summary_v1") } == true ||
+                versions.isNullOrEmpty() || versions.any { it !is JsonPrimitive || !it.isString } ||
+                versions.toSet().size != versions.size || JsonPrimitive("conversation_v1") !in versions
+            ) throw CloudTaskFailure("invalid_response")
+            response
+        }
+    } catch (failure: CloudTaskFailure) {
+        if (failure.code != "not_found") throw failure
+        null
+    }
 
     override suspend fun listServices(identity: CloudTaskIdentity, after: String?): JsonObject {
         after?.let(McpManagementWire::id)
@@ -357,15 +414,23 @@ class CloudTaskHttpClient internal constructor(
         return view
     }
     private suspend fun request(identity: CloudTaskIdentity, path: String, body: String?, operation: String): CloudTaskResponse =
-        exchange(identity, path, body, streaming = supportsStreaming && operation == "submit") { text, status ->
+        exchange(identity, path, body, streaming = supportsStreaming && operation == "submit", extendedMcpDeadline = operation == "submit") { text, status ->
             val view = CloudTaskResponse.parse(text)
             if (status != if (operation == "submit" && !view.terminal) 202 else 200) throw CloudTaskFailure("invalid_response")
             if (operation in setOf("cancel", "withdraw", "acknowledge") && !view.terminal) throw CloudTaskFailure("invalid_response")
             view
         }
 
+    override suspend fun askAttachment(identity: CloudTaskIdentity, body: String): String =
+        exchange(identity, "attachments", body, 32768) { text, status ->
+            require(status == 200)
+            val value = Json.parseToJsonElement(text).jsonObject.getValue("answer").jsonPrimitive
+            require(value.isString && value.content.isNotBlank() && value.content.length <= 5000)
+            value.content
+        }
+
     private suspend fun <T> exchange(identity: CloudTaskIdentity, path: String, body: String?, responseLimit: Int = 65536,
-        streaming: Boolean = false,
+        streaming: Boolean = false, extendedMcpDeadline: Boolean = false,
         decode: (String, Int) -> T): T = withContext(Dispatchers.IO) {
         if (identity.origin != origin) throw CloudTaskFailure("credential_unavailable")
         val bearer = credentials.read(identity)
@@ -373,6 +438,7 @@ class CloudTaskHttpClient internal constructor(
             .header("Authorization", "Bearer ${bearer.value}").header("Accept", "application/json")
             .header("Cache-Control", "no-store").tag(AtomicBoolean::class.java, AtomicBoolean(false))
         if (streaming) builder.header("X-Agent-Stream", "task_events_v1")
+        if (extendedMcpDeadline) builder.header("X-Agent-Mcp-Deadline", "mcp_deadline_v1")
         if (body != null) builder.post(object : RequestBody() {
             private val bytes = body.toByteArray(Charsets.UTF_8)
             override fun contentType() = "application/json; charset=utf-8".toMediaType()

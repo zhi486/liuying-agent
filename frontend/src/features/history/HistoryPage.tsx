@@ -4,7 +4,6 @@ import { useBridgeStore } from '../../bridge/bridgeStore';
 import type { HistoryRunRecord } from '../../bridge/contract';
 import styles from './HistoryPage.module.css';
 import { useHistoryRecords } from './useHistoryRecords';
-import { LoadingSkeleton } from '../../design-system/LoadingSkeleton';
 
 export function HistoryPage() {
   const bridgeStatus = useBridgeStore((state) => state.status);
@@ -29,7 +28,7 @@ export function HistoryPage() {
           detail="这里不会展示虚构成绩。请在流萤 App 内打开此页，查看保存在手机上的真实跑步记录。"
         />
       ) : bridgeStatus === 'connecting' ? (
-        <LoadingSkeleton label="正在连接跑步记录" />
+        <LatestRunCard loadingLabel="正在连接跑步记录" />
       ) : bridgeStatus === 'error' ? (
         <StatePanel
           eyebrow="连接失败"
@@ -38,7 +37,7 @@ export function HistoryPage() {
           alert
         />
       ) : history.phase === 'loading' ? (
-        <LoadingSkeleton label="正在读取本地记录" />
+        <LatestRunCard loadingLabel="正在读取本地记录" />
       ) : history.phase === 'error' ? (
         <StatePanel
           eyebrow="读取失败"
@@ -69,6 +68,65 @@ export function HistoryPage() {
   );
 }
 
+function LatestRunCard({ run, loadingLabel }: { run?: HistoryRunRecord; loadingLabel?: string }) {
+  const slots = (
+    <>
+      <span className={styles.latestRunHeading}>
+        <span className={styles.latestRunLabel}>最近一次</span>
+        <time>{run ? formatRunTime(run.startedAt) : '00月00日 00:00'}</time>
+      </span>
+      <span className={styles.distanceLockup}>
+        <strong>{run ? formatDistanceKm(run.distanceMeters) : '0.00'}</strong>
+        <span>公里</span>
+      </span>
+      <span className={styles.latestStats}>
+        <span>
+          <small>用时</small>
+          <strong>{run ? formatDuration(run.durationSeconds) : '00:00'}</strong>
+        </span>
+        <span>
+          <small>平均配速</small>
+          <strong>
+            {run ? formatPace(run.averagePaceSecPerKm) : '0:00'}
+            <small> /km</small>
+          </strong>
+        </span>
+        <span>
+          <small>平均心率</small>
+          <strong>
+            {run ? formatOptionalInteger(run.averageHeartRate) : '000'}
+            <small> bpm</small>
+          </strong>
+        </span>
+      </span>
+      <span className={styles.latestRunAction}>
+        查看跑步总结 <CaretRight size={17} weight="bold" aria-hidden="true" />
+      </span>
+    </>
+  );
+
+  return run ? (
+    <Link
+      className={styles.latestRun}
+      to={`/history/${encodeURIComponent(run.id)}`}
+      aria-label={`查看 ${formatRunTime(run.startedAt)} 跑步总结，${formatDistanceKm(run.distanceMeters)} 公里`}
+    >
+      {slots}
+    </Link>
+  ) : (
+    <div
+      className={styles.latestRun + ' ' + styles.latestRunPending}
+      role="status"
+      aria-label={loadingLabel}
+    >
+      <span className="sr-only">{loadingLabel}</span>
+      <div className={styles.latestRunPlaceholder} aria-hidden="true">
+        {slots}
+      </div>
+    </div>
+  );
+}
+
 interface HistoryContentProps {
   latestRun: HistoryRunRecord;
   olderRuns: HistoryRunRecord[];
@@ -90,43 +148,7 @@ function HistoryContent({
 }: HistoryContentProps) {
   return (
     <>
-      <Link
-        className={styles.latestRun}
-        to={`/history/${encodeURIComponent(latestRun.id)}`}
-        aria-label={`查看 ${formatRunTime(latestRun.startedAt)} 跑步总结，${formatDistanceKm(latestRun.distanceMeters)} 公里`}
-      >
-        <span className={styles.latestRunHeading}>
-          <span className={styles.latestRunLabel}>最近一次</span>
-          <time>{formatRunTime(latestRun.startedAt)}</time>
-        </span>
-        <span className={styles.distanceLockup}>
-          <strong>{formatDistanceKm(latestRun.distanceMeters)}</strong>
-          <span>公里</span>
-        </span>
-        <span className={styles.latestStats}>
-          <span>
-            <small>用时</small>
-            <strong>{formatDuration(latestRun.durationSeconds)}</strong>
-          </span>
-          <span>
-            <small>平均配速</small>
-            <strong>
-              {formatPace(latestRun.averagePaceSecPerKm)}
-              <small> /km</small>
-            </strong>
-          </span>
-          <span>
-            <small>平均心率</small>
-            <strong>
-              {formatOptionalInteger(latestRun.averageHeartRate)}
-              <small> bpm</small>
-            </strong>
-          </span>
-        </span>
-        <span className={styles.latestRunAction}>
-          查看跑步总结 <CaretRight size={17} weight="bold" aria-hidden="true" />
-        </span>
-      </Link>
+      <LatestRunCard run={latestRun} />
 
       <section className={`past-runs ${styles.recordCount}`} aria-labelledby="past-runs-title">
         <div className={styles.sectionHeading}>

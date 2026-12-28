@@ -29,7 +29,7 @@ class MemoryContextMigrationTest {
     private val result = """{"status":"completed","answer":"合成旧回答","actions":[]}"""
 
     private fun open(file: File) = Room.databaseBuilder(context, AgentDatabase::class.java, file.absolutePath)
-        .addMigrations(AgentDatabase.MIGRATION_13_14, AgentDatabase.MIGRATION_14_15, AgentDatabase.MIGRATION_15_16).build()
+        .addMigrations(AgentDatabase.MIGRATION_13_14, AgentDatabase.MIGRATION_14_15, AgentDatabase.MIGRATION_15_16, AgentDatabase.MIGRATION_16_17, AgentDatabase.MIGRATION_17_18).build()
 
     private fun createVersion13(file: File) {
         SQLiteDatabase.openOrCreateDatabase(file, null).use { old ->
@@ -130,7 +130,10 @@ class MemoryContextMigrationTest {
         try {
             assertLegacyData(database)
             assertOldSummaries(database)
-            assertEquals(16, database.openHelper.readableDatabase.version)
+            assertEquals(18, database.openHelper.readableDatabase.version)
+            database.openHelper.readableDatabase.query("SELECT COUNT(*) FROM agent_attachment_turns").use {
+                assertTrue(it.moveToFirst()); assertEquals(0, it.getInt(0))
+            }
             database.openHelper.readableDatabase.query("SELECT COUNT(*) FROM agent_summary_requests").use {
                 assertTrue(it.moveToFirst()); assertEquals(0, it.getInt(0))
             }

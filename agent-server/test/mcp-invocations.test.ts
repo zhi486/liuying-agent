@@ -12,8 +12,8 @@ const signal = () => new AbortController().signal;
 const tool = { name: 'notes.add', annotations: { readOnlyHint: true }, inputSchema: { type: 'object', properties: {
   text: { type: 'string', minLength: 1 } }, required: ['text'], additionalProperties: false } };
 const catalog = () => collectMcpCatalog(async () => ({ tools: [tool] }), signal());
-async function setup(t: TestContext, mode: 'read' | 'confirm' = 'confirm') {
-  const f = await fixture(t);
+async function setup(t: TestContext, mode: 'read' | 'confirm' = 'confirm', applyMcpDeadline = true) {
+  const f = await fixture(t, ':memory:', applyMcpDeadline);
   for (const name of ['0005_agent_mcp_services.sql', '0006_agent_mcp_invocations.sql'])
     f.database.sqlite.exec(readFileSync(new URL(`../migrations/${name}`, import.meta.url), 'utf8'));
   const principal = { ownerId: 'owner', deviceId: f.device.deviceId };
@@ -254,4 +254,37 @@ test('与底层调用器联测：只读许可真实调用一次；重建、断�
   assert.equal((await f.invocations.get('call_1')).status, 'may_have_dispatched');
   await assert.rejects(callMcpHttp(options), { code: 'authorization_denied', dispatchState: 'not_sent' });
   assert.equal(calls, 1);
+});
+
+test('截止时间迁移完整保留旧任务和已领取的派发记录', async t => {
+  const f = await setup(t, 'read', false);
+  await f.invocations.prepare('before_migration', f.dispatch, signal());
+  await f.invocations.claim('before_migration', f.dispatch, signal());
+  const { sqlite } = f.database;
+  const tasks = () => sqlite.prepare('SELECT * FROM agent_cloud_tasks ORDER BY id').all();
+  const invocations = () => sqlite.prepare('SELECT * FROM agent_mcp_invocations ORDER BY id').all();
+  const beforeTasks = tasks();
+  const beforeInvocations = invocations();
+  assert.equal(beforeTasks[0]?.deadline_at, start + 30000);
+  assert.equal(beforeInvocations[0]?.status, 'may_have_dispatched');
+
+  sqlite.exec('BEGIN IMMEDIATE');
+  sqlite.exec(readFileSync(new URL('../migrations/0008_agent_mcp_deadline.sql', import.meta.url), 'utf8'));
+  sqlite.exec('COMMIT');
+
+  assert.deepEqual(tasks(), beforeTasks);
+  assert.deepEqual(invocations(), beforeInvocations);
+  assert.deepEqual(sqlite.prepare('PRAGMA foreign_key_check').all(), []);
+  const restarted = await createMcpInvocations(f.options);
+  await assert.rejects(restarted.claim('before_migration', f.dispatch, signal()), { code: 'already_dispatched' });
+});
+
+test('六十秒任务仍限制单次调用批准为三十秒', async t => {
+  const f = await setup(t);
+  f.database.sqlite.exec('UPDATE agent_cloud_tasks SET deadline_at = accepted_at + 60000');
+  f.setTime(start + 10000);
+  const prepared = await f.invocations.prepare('extended_task', f.dispatch, signal());
+  assert.equal(prepared.expiresAtMillis, start + 40000);
+  f.setTime(start + 40000);
+  await assert.rejects(f.decisions.decide(prepared.id, prepared.intentDigest, 'approve'), { code: 'inactive' });
 });

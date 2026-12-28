@@ -3,7 +3,10 @@ package com.healthyagent.running.ui.web
 import android.graphics.Color
 import android.app.Activity
 import android.content.ContextWrapper
+import android.content.Intent
 import android.net.Uri
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -51,6 +54,17 @@ fun WebPreviewHost(
     modifier: Modifier = Modifier,
 ) {
     var activeWebView by remember { mutableStateOf<WebView?>(null) }
+    var skillFile by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
+    fun finishSkillFile(uri: Uri?) {
+        val callback = skillFile ?: return
+        skillFile = null
+        callback.onReceiveValue(uri?.let { arrayOf(it) })
+    }
+    val skillPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        finishSkillFile(uri?.takeIf {
+            it.scheme == "content" && activeWebView?.url?.startsWith(WEB_ENTRY_URL.substringBefore('#') + "#/settings/plugins") == true
+        })
+    }
     val activity = generateSequence(LocalContext.current) { (it as? ContextWrapper)?.baseContext }
         .filterIsInstance<Activity>().firstOrNull()
     BackHandler(enabled = activeWebView != null) {
@@ -66,6 +80,10 @@ fun WebPreviewHost(
     }
     val scope = rememberCoroutineScope()
     val resolver = LocalContext.current.applicationContext.contentResolver
+    var pendingFile by remember { mutableStateOf<kotlinx.coroutines.CompletableDeferred<android.net.Uri?>?>(null) }
+    val attachmentLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        pendingFile?.complete(uri)
+    }
     var exportController by remember { mutableStateOf<MemoryDocumentExport?>(null) }
     val documentLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/markdown")) { uri ->
         exportController?.selected(uri?.let { selected ->
@@ -80,11 +98,21 @@ fun WebPreviewHost(
             .also { exportController = it }
     }
     val nativeBridge = remember(coordinator, commandDispatcher, agentTaskService, memoryService, cloudAgentService, voiceInputService, mcpManagementService, scope, memoryDocumentExport) {
-        NativeWebBridge(coordinator, commandDispatcher, agentTaskService, memoryService, scope, cloudAgentService, voiceInputService, mcpManagementService, memoryDocumentExport)
+        NativeWebBridge(coordinator, commandDispatcher, agentTaskService, memoryService, scope, cloudAgentService, voiceInputService, mcpManagementService, memoryDocumentExport,
+            ChatAttachment(resolver, cloudAgentService, { activeWebView?.url == WEB_ENTRY_URL }) {
+                check(pendingFile == null)
+                val result = kotlinx.coroutines.CompletableDeferred<android.net.Uri?>()
+                pendingFile = result
+                try {
+                    attachmentLauncher.launch(arrayOf("*/*"))
+                    result.await()
+                } finally { pendingFile = null }
+            })
     }
 
     DisposableEffect(Unit) {
         onDispose {
+            finishSkillFile(null)
             nativeBridge.detach()
             activeWebView?.apply {
                 stopLoading()
@@ -120,11 +148,45 @@ fun WebPreviewHost(
                     setSupportMultipleWindows(false)
                     mediaPlaybackRequiresUserGesture = true
                 }
+                webChromeClient = object : WebChromeClient() {
+                    override fun onShowFileChooser(
+                        webView: WebView,
+                        filePathCallback: ValueCallback<Array<Uri>>,
+                        fileChooserParams: FileChooserParams,
+                    ): Boolean {
+                        val uri = webView.url?.let(Uri::parse)
+                        if (webView !== activeWebView || uri?.isTrustedEntry() != true ||
+                            uri.fragment != "/settings/plugins" || skillFile != null ||
+                            fileChooserParams.mode != FileChooserParams.MODE_OPEN ||
+                            fileChooserParams.isCaptureEnabled
+                        ) return false
+                        skillFile = filePathCallback
+                        try {
+                            skillPicker.launch(arrayOf("text/*", "application/octet-stream"))
+                        } catch (_: android.content.ActivityNotFoundException) {
+                            finishSkillFile(null)
+                        }
+                        return true
+                    }
+                }
                 nativeBridge.attach(this)
                 WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
                 webViewClient = LocalAssetsOnlyClient(
                     assetLoader = assetLoader,
-                    onDocumentChanged = nativeBridge::resetDocument,
+                    onDocumentChanged = {
+                        finishSkillFile(null)
+                        nativeBridge.resetDocument()
+                    },
+                    onOpenDemo = if (BuildConfig.UI_DEMO_ENABLED && activity != null) {
+                        {
+                            activity.startActivity(
+                                Intent().setClassName(
+                                    activity,
+                                    "com.healthyagent.running.ui.web.UiDemoActivity",
+                                ),
+                            )
+                        }
+                    } else null,
                 )
                 loadUrl(WEB_ENTRY_URL)
             }
@@ -135,6 +197,7 @@ fun WebPreviewHost(
 private class LocalAssetsOnlyClient(
     private val assetLoader: WebViewAssetLoader,
     private val onDocumentChanged: () -> Unit,
+    private val onOpenDemo: (() -> Unit)?,
 ) : WebViewClientCompat() {
 
     override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
@@ -142,8 +205,45 @@ private class LocalAssetsOnlyClient(
         super.onPageStarted(view, url, favicon)
     }
 
+    override fun onPageFinished(view: WebView, url: String?) {
+        super.onPageFinished(view, url)
+        if (onOpenDemo == null || url?.let { Uri.parse(it).isTrustedEntry() } != true) return
+        view.evaluateJavascript(
+            """
+            (() => {
+              if (window.__liuyingDemoSwitchObserver) return;
+              const root = document.getElementById('root');
+              if (!root) return;
+              const addSwitch = () => {
+                if (location.hash.split('?')[0] !== '#/settings') return;
+                const page = root.querySelector('.settings-page');
+                if (!page || page.querySelector('[data-demo-switch]')) return;
+                const action = document.createElement('button');
+                action.dataset.demoSwitch = '';
+                action.className = 'secondary-button';
+                action.textContent = '开启演示模式';
+                action.type = 'button';
+                action.onclick = () => { location.href = 'open-ui-demo'; };
+                page.prepend(action);
+              };
+              window.__liuyingDemoSwitchObserver = new MutationObserver(addSwitch);
+              window.__liuyingDemoSwitchObserver.observe(root, {childList:true,subtree:true});
+              addSwitch();
+            })()
+            """.trimIndent(),
+            null,
+        )
+    }
+
     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-        return !request.url.isTrustedEntry()
+        val url = request.url
+        if (request.isForMainFrame && url.hasTrustedOrigin() &&
+            url.encodedPath == "${WEB_ROOT_PATH}open-ui-demo"
+        ) {
+            onOpenDemo?.invoke()
+            return true
+        }
+        return !url.isTrustedEntry()
     }
 
     override fun shouldInterceptRequest(

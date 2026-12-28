@@ -12,6 +12,14 @@ const semanticRadiusTokens = [
   'drawer',
   'row',
   'input',
+  'input-pill',
+  'scorecard',
+  'scorecard-preview',
+  'scorecard-metric',
+  'scorecard-sync',
+  'scorecard-coach',
+  'scorecard-notice',
+  'scorecard-action',
   'button',
   'tile',
   'notice',
@@ -113,13 +121,14 @@ it('文本输入、普通操作按钮与特殊形状按语义角色归类', () =
         const isTextInput =
           /\b(?:input|textarea|select)\b/.test(withoutNegations) &&
           !/\[type=['"]?(?:checkbox|radio|range|color|file|hidden)/.test(withoutNegations);
-        if (isTextInput && value !== 'var(--radius-input)') {
-          return `${path}: ${selector} 的文本输入圆角应为 --radius-input，实际为 ${value}`;
+        if (isTextInput && !['var(--radius-input)', 'var(--radius-input-pill)'].includes(value)) {
+          return `${path}: ${selector} 的文本输入圆角应为 --radius-input 或 --radius-input-pill，实际为 ${value}`;
         }
 
         if (/\bbutton\b/.test(selector)) {
           const allowed = new Set([
             'var(--radius-button)',
+            'var(--radius-scorecard-action)',
             'var(--radius-row)',
             'var(--radius-card)',
             'var(--radius-tile)',

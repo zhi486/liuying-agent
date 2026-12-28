@@ -143,7 +143,7 @@ test('短视口顶栏加号按下不跳位，松手即从原位置展开新对�
   expect(Number(origin![2])).toBeCloseTo(icon.y + icon.height / 2, 2);
   await page.screenshot({ path: testInfo.outputPath('header-reveal.png') });
   await page.evaluate(() => window.chatRevealMotions[0].finish());
-  await expect(page.getByRole('heading', { name: '今天想把哪件事交给流萤？' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '今天想聊什么？' })).toBeVisible();
   await expect(page.getByRole('dialog', { name: '流萤', exact: true })).toHaveCount(0);
   expect(
     await page.evaluate(() =>
@@ -227,9 +227,7 @@ for (const theme of ['morning', 'night'])
           ),
         }));
         expect(drawer.offset).toBeCloseTo(-drawer.width, 2);
-        await expect(
-          page.getByRole('heading', { name: '今天想把哪件事交给流萤？' }),
-        ).toBeAttached();
+        await expect(page.getByRole('heading', { name: '今天想聊什么？' })).toBeAttached();
         await expect(page.getByTestId('message-user-bubble')).toHaveCount(0);
         await page.screenshot({ path: testInfo.outputPath(`${entry}-mid.png`) });
         await page.evaluate(() => {
@@ -281,8 +279,7 @@ for (const mode of [
     }
     await expect(page.locator('html')).not.toHaveAttribute('data-new-chat-reveal');
     if (mode === 'denied') await expect(page.getByTestId('message-user-bubble')).toBeVisible();
-    else
-      await expect(page.getByRole('heading', { name: '今天想把哪件事交给流萤？' })).toBeVisible();
+    else await expect(page.getByRole('heading', { name: '今天想聊什么？' })).toBeVisible();
     if (mode !== 'keyboard-resize')
       expect(await page.evaluate(() => window.chatRevealMotions.length)).toBe(0);
     expect(

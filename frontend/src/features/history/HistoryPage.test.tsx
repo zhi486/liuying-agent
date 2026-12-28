@@ -39,7 +39,7 @@ describe('跑步记录', () => {
 
     render(<HistoryPage />);
 
-    expect(screen.getByText('正在读取本地记录')).toBeVisible();
+    expect(screen.getByRole('status', { name: '正在读取本地记录' })).toBeVisible();
     expect(
       await screen.findByRole('link', { name: /查看 9月1日 19:14 跑步总结，5.02 公里/ }),
     ).toHaveAttribute('href', '/history/run-latest');

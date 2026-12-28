@@ -31,7 +31,7 @@ import com.healthyagent.running.agent.cloud.ConversationSummaryRequest
 import com.healthyagent.running.agent.cloud.ConversationSummaryRequestDao
 
 /** 独立于运动数据库；用户任务原文不参与系统自动备份。 */
-@Database(entities = [AgentTaskEntity::class, AgentMessageEntity::class, AgentActionEntity::class, CloudTaskIntent::class, CloudTaskReceipt::class, MemoryEntity::class, MemoryRevision::class, MemoryDeletionMarker::class, AgentConversation::class, MemoryToolReceipt::class, MemoryToolBinding::class, MemoryContextDependencies::class, LegacyConversationState::class, ConversationCleanup::class, ConversationRetainedUsage::class, ConversationSummaryRecord::class, ConversationSummaryRequest::class], version = 16, exportSchema = false)
+@Database(entities = [AgentTaskEntity::class, AgentMessageEntity::class, AgentActionEntity::class, CloudTaskIntent::class, CloudTaskReceipt::class, MemoryEntity::class, MemoryRevision::class, MemoryDeletionMarker::class, AgentConversation::class, MemoryToolReceipt::class, MemoryToolBinding::class, MemoryContextDependencies::class, LegacyConversationState::class, ConversationCleanup::class, ConversationRetainedUsage::class, ConversationSummaryRecord::class, ConversationSummaryRequest::class, com.healthyagent.running.agent.cloud.AttachmentTurn::class], version = 18, exportSchema = false)
 abstract class AgentDatabase : RoomDatabase() {
     abstract fun taskDao(): AgentTaskDao
     abstract fun cloudIntentDao(): CloudTaskIntentDao
@@ -48,7 +48,23 @@ abstract class AgentDatabase : RoomDatabase() {
             context.applicationContext,
             AgentDatabase::class.java,
             File(context.noBackupFilesDir, "liuying_agent.db").absolutePath,
-        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16).build()
+        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18).build()
+
+        val MIGRATION_17_18 = object : Migration(17, 18) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("""CREATE TABLE agent_attachment_turns (
+                    id TEXT NOT NULL PRIMARY KEY, conversationId TEXT NOT NULL, filename TEXT NOT NULL,
+                    question TEXT NOT NULL, answer TEXT NOT NULL, atMillis INTEGER NOT NULL,
+                    FOREIGN KEY(conversationId) REFERENCES agent_conversations(id) ON DELETE CASCADE)""")
+                database.execSQL("CREATE INDEX index_agent_attachment_turns_conversationId_atMillis ON agent_attachment_turns(conversationId, atMillis)")
+            }
+        }
+
+        val MIGRATION_16_17 = object : Migration(16, 17) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE agent_summary_requests ADD COLUMN withdrawPending INTEGER NOT NULL DEFAULT 0")
+            }
+        }
 
         val MIGRATION_15_16 = object : Migration(15, 16) {
             override fun migrate(database: SupportSQLiteDatabase) {

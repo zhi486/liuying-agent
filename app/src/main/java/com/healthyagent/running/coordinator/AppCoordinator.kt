@@ -909,6 +909,7 @@ class AppCoordinator(
         updateSnapshot {
             val primaryInfo = sensorDataSource.primaryDeviceInfo
             it.copy(
+                session = it.session.copy(routePreview = sessionManager.currentSession?.routePreview().orEmpty()),
                 metrics = frame.toSnapshot(),
                 dataQuality = DataQualitySnapshot(
                     gps = when {

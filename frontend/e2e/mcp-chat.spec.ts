@@ -67,7 +67,13 @@ for (const theme of ['morning', 'night']) {
                 prompt: body.prompt,
                 ...(body.knowledge ? { knowledge: body.knowledge } : {}),
                 conversation: {
-                  version: 'conversation_v1',
+                  version: 'conversation_v2',
+                  summary: {
+                    requestId: token,
+                    fingerprint: 'a'.repeat(64),
+                    sourceIds: [token],
+                    text: '合成摘要：此前约定按舒适配速训练，跑步后回顾恢复情况。',
+                  },
                   id: conversationId,
                   approved: true,
                   messages: [],
@@ -109,7 +115,7 @@ for (const theme of ['morning', 'night']) {
         document.documentElement.style.fontSize = '20px';
       });
     await page.getByLabel('更多输入选项').click();
-    const dialog = page.getByRole('dialog', { name: '输入选项', exact: true });
+    const dialog = page.getByRole('dialog', { name: '添加到对话', exact: true });
     await expect(dialog).toBeInViewport();
     expect((await dialog.boundingBox())!.height).toBeGreaterThan(100);
     // 模拟 WebView 键盘只缩小可视视口，布局视口仍保持原高度。
@@ -118,13 +124,17 @@ for (const theme of ['morning', 'night']) {
       Object.defineProperty(window.visualViewport, 'offsetTop', { configurable: true, value: 20 });
       window.visualViewport!.dispatchEvent(new Event('resize'));
     });
-    await expect(dialog).toHaveCSS('max-height', '385.4px');
+    await expect.poll(async () => (await dialog.boundingBox())!.height).toBeCloseTo(235, 0);
     const keyboardBox = (await dialog.boundingBox())!;
     expect(keyboardBox.y).toBeGreaterThanOrEqual(20);
     expect(keyboardBox.y + keyboardBox.height).toBeLessThanOrEqual(491);
     await expect(
       dialog.getByRole('button', { name: '关闭输入选项', exact: true }),
     ).toBeInViewport();
+    await dialog
+      .locator('summary')
+      .filter({ hasText: /^插件$/ })
+      .click();
     await page.getByRole('button', { name: '读取可用插件' }).scrollIntoViewIfNeeded();
     await page.screenshot({ path: `build/mcp-chat-sheet-visual-viewport-${theme}.png` });
     await page.evaluate(() => {
@@ -134,8 +144,8 @@ for (const theme of ['morning', 'night']) {
     });
     await page.getByRole('button', { name: '读取可用插件' }).click();
     await page.getByRole('checkbox').check();
-    await page.getByRole('link', { name: '管理 MCP 插件' }).scrollIntoViewIfNeeded();
-    await expect(page.getByRole('link', { name: '管理 MCP 插件' })).toBeInViewport();
+    await page.getByRole('link', { name: '管理插件' }).scrollIntoViewIfNeeded();
+    await expect(page.getByRole('link', { name: '管理插件' })).toBeInViewport();
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({ path: `build/mcp-chat-picker-${theme}.png`, fullPage: true });
     const overflow = () =>
@@ -157,18 +167,70 @@ for (const theme of ['morning', 'night']) {
       );
     expect(await overflow()).toEqual([]);
     // 折叠内容没有可见布局；另外展开参考资料，检查它显示时也没有横向溢出。
-    await page.locator('summary').filter({ hasText: '本次参考' }).click();
+    await page.locator('summary').filter({ hasText: '知识库' }).click();
     expect(await overflow()).toEqual([]);
-    await page.locator('summary').filter({ hasText: '本次参考' }).click();
+    await page.locator('summary').filter({ hasText: '知识库' }).click();
     await page.getByRole('button', { name: '关闭输入选项', exact: true }).click();
+    await expect(trigger).toBeFocused();
+    await input.fill('插件选择期间保留的合成草稿');
+    await trigger.click();
+    await expect(
+      page.getByRole('group', { name: '本次可用插件（1/8）', exact: true }),
+    ).toBeVisible();
+    await expect(page.getByRole('checkbox')).toHaveCount(0);
+    await page.getByRole('button', { name: '关闭输入选项', exact: true }).click();
+    await expect(trigger).toBeFocused();
+    await expect(input).toHaveValue('插件选择期间保留的合成草稿');
+    await page.setViewportSize({ width, height: 800 });
     await page.getByLabel('给流萤的消息').fill('请用笔记插件查看今晚的安排');
     await page.getByRole('button', { name: '在线执行', exact: true }).click();
     const preview = page.getByRole('region', { name: '本次插件权限' });
     await expect(preview).toContainText('每次展示完整参数');
+    const summary = page.getByRole('region', { name: '本次历史摘要' });
+    await expect(summary.getByText(/此前约定按舒适配速训练/)).toBeVisible();
+    await summary.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `build/agent-summary-preview-${theme}.png`, fullPage: true });
     await preview.scrollIntoViewIfNeeded();
     await page.screenshot({ path: `build/mcp-chat-preview-${theme}.png`, fullPage: true });
     expect(await overflow()).toEqual([]);
     await page.setViewportSize({ width, height: 470 });
+    const authorization = page.getByRole('region', { name: '本次云端授权', exact: true });
+    for (const width of [320, 393]) {
+      for (const size of [16, 20]) {
+        for (const height of [800, 470]) {
+          await page.setViewportSize({ width, height });
+          await page.evaluate((size) => {
+            document.documentElement.style.fontSize = `${size}px`;
+          }, size);
+          const explanation = preview.locator('p').first();
+          const longTool = preview.getByText(/notes.write_with_long_name_for_mobile_confirmation/);
+          for (const text of [explanation, longTool]) {
+            await text.scrollIntoViewIfNeeded();
+            const box = (await text.boundingBox())!;
+            const composer = (await input.locator('..').boundingBox())!;
+            expect(box.y).toBeGreaterThanOrEqual(0);
+            expect(box.y + box.height).toBeLessThanOrEqual(composer.y);
+          }
+          for (const name of ['暂不发送', '同意本次上传并发送']) {
+            const button = authorization.getByRole('button', { name, exact: true });
+            await button.scrollIntoViewIfNeeded();
+            await expect(button).toBeInViewport();
+            const box = (await button.boundingBox())!;
+            expect(
+              await button.evaluate(
+                (element, point) => element.contains(document.elementFromPoint(point.x, point.y)),
+                { x: box.x + box.width / 2, y: box.y + box.height / 2 },
+              ),
+            ).toBe(true);
+          }
+          await expect(input).toBeInViewport();
+          expect(await overflow()).toEqual([]);
+          await page.screenshot({
+            path: `build/mcp-authorization-${theme}-${width}-${size}-${height}.png`,
+          });
+        }
+      }
+    }
     await page.getByRole('button', { name: '同意本次上传并发送' }).scrollIntoViewIfNeeded();
     await expect(page.getByRole('button', { name: '同意本次上传并发送' })).toBeInViewport();
     await expect(page.getByLabel('给流萤的消息')).toBeInViewport();

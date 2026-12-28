@@ -7,17 +7,24 @@ import java.util.UUID
 import kotlinx.serialization.json.*
 
 /** 默认允许主动文字聊天；显式选择绑定身份，损坏或身份变化时关闭，不包含私密数据与工具权限。 */
-class CloudChatConsent(private val read: () -> String?, private val write: (String) -> Unit) {
+class CloudChatConsent(
+    private val read: () -> String?,
+    private val write: (String) -> Unit,
+    private val scope: String? = null,
+) {
+    fun identityToken(identity: CloudTaskIdentity): String = if (scope == null) context(identity)
+        else MessageDigest.getInstance("SHA-256").digest("$scope:${context(identity)}".toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
     private data class State(val enabled: Boolean, val generation: String)
 
     private fun state(identity: CloudTaskIdentity): State? = runCatching {
-        val stored = read() ?: return State(true, "legacy-default:${context(identity)}")
+        val stored = read() ?: return State(scope == null, "legacy-default:${identityToken(identity)}")
         val value = Json.parseToJsonElement(stored).jsonObject
         val version = value["version"]
         require(version == JsonPrimitive(1) || version == JsonPrimitive(2))
         require(value.keys == setOf("version", "identityToken", "enabled") +
             if (version == JsonPrimitive(2)) setOf("generation") else emptySet())
-        require(value["identityToken"] == JsonPrimitive(context(identity)))
+        require(value["identityToken"] == JsonPrimitive(identityToken(identity)))
         val flag = value.getValue("enabled").jsonPrimitive
         require(!flag.isString)
         val enabled = requireNotNull(flag.booleanOrNull)
@@ -35,7 +42,7 @@ class CloudChatConsent(private val read: () -> String?, private val write: (Stri
     @Synchronized fun generation(identity: CloudTaskIdentity): String? = state(identity)?.takeIf { it.enabled }?.generation
 
     @Synchronized fun set(identity: CloudTaskIdentity, expectedContext: String, enabled: Boolean) {
-        require(expectedContext == context(identity)) { "配置已变化，请重新读取授权" }
+        require(expectedContext == identityToken(identity)) { "配置已变化，请重新读取授权" }
         val previous = state(identity)
         if (previous?.enabled == enabled && !previous.generation.startsWith("legacy-default:")) return
         val generation = UUID.randomUUID().toString()
@@ -51,7 +58,8 @@ class CloudChatConsent(private val read: () -> String?, private val write: (Stri
             .digest(JsonArray(listOf(identity.origin, identity.ownerId, identity.deviceId, identity.credentialRef).map(::JsonPrimitive))
                 .toString().toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
 
-        fun create(file: File): CloudChatConsent = CloudChatConsent(
+        fun create(file: File, scope: String? = null): CloudChatConsent = CloudChatConsent(
+            scope = scope,
             read = {
                 if (!file.exists() && !File(file.path + ".bak").exists()) null
                 else AtomicFile(file).openRead().use { it.readCloudBytes(4096) }.toString(Charsets.UTF_8)

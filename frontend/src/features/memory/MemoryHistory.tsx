@@ -1,3 +1,4 @@
+import { ArrowLeft, CaretRight, Eye, FileText } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
 import { sendNativeCommand } from '../../bridge/bridgeStore';
 import { memoryHistorySchema, type MemoryRecord, type MemoryRevision } from '../../bridge/memories';
@@ -53,11 +54,30 @@ export function MemoryHistory({
   const disabled = !ready || busy || !page;
   return (
     <section className={styles.history} aria-label="记忆版本历史">
-      <div className={styles.controls}>
-        <h3>版本历史</h3>
-        <button type="button" disabled={busy} onClick={onClose}>
-          收起历史
+      <div className={styles.historyNav}>
+        <button type="button" disabled={busy} onClick={onClose} aria-label="返回记忆管理">
+          <ArrowLeft size={20} aria-hidden="true" />
         </button>
+        <strong>流萤</strong>
+      </div>
+      <header>
+        <h1>记忆历史版本</h1>
+        <p className={styles.muted}>查看这条记忆的修改历史与来源</p>
+      </header>
+      <div className={styles.historySummary}>
+        <span className={styles.historyGlyph}>
+          <FileText size={24} aria-hidden="true" />
+        </span>
+        <div className={styles.recordSummaryCopy}>
+          <strong>{memory.content}</strong>
+          <small>
+            {page && <>共 {page.totalItems} 个版本 · </>}
+            最近修改{' '}
+            <time dateTime={new Date(memory.updatedAtMillis).toISOString()}>
+              {new Date(memory.updatedAtMillis).toLocaleString('zh-CN')}
+            </time>
+          </small>
+        </div>
       </div>
       {!ready ? (
         <p role="status">连接断开，重连后重新读取历史。</p>
@@ -75,20 +95,36 @@ export function MemoryHistory({
           {page.totalItems === 0 && <p>没有可用的历史版本。</p>}
           <ol className={styles.revisions}>
             {page.items.map((item) => (
-              <li key={item.version}>
-                <p className={styles.muted}>
-                  版本 {item.version}
-                  {item.version === memory.version ? ' · 当前' : ''} · {labels[item.changeSource]}
-                </p>
-                <p className={styles.content}>{item.content}</p>
-                <small className={styles.muted}>
-                  {new Date(item.changedAtMillis).toLocaleString('zh-CN')}
-                </small>
-                {item.version < memory.version && (
-                  <button type="button" disabled={disabled} onClick={() => onRestore(item)}>
-                    恢复版本 {item.version}
-                  </button>
-                )}
+              <li key={item.version} data-current={item.version === memory.version || undefined}>
+                <details>
+                  <summary aria-label={`查看版本 ${item.version}`}>
+                    <span className={styles.revisionCopy}>
+                      <span className={styles.revisionTitle}>
+                        <strong>v{item.version}</strong>
+                        {item.version === memory.version && <span>当前版本</span>}
+                      </span>
+                      <small>
+                        <time dateTime={new Date(item.changedAtMillis).toISOString()}>
+                          {new Date(item.changedAtMillis).toLocaleString('zh-CN')}
+                        </time>
+                        {' · '}
+                        {labels[item.changeSource]}
+                      </small>
+                      <span className={styles.revisionExcerpt}>{item.content}</span>
+                    </span>
+                    <span className={styles.revisionAction}>
+                      查看 <CaretRight size={16} aria-hidden="true" />
+                    </span>
+                  </summary>
+                  <div className={styles.revisionDetail}>
+                    <p className={styles.content}>{item.content}</p>
+                    {item.version < memory.version && (
+                      <button type="button" disabled={disabled} onClick={() => onRestore(item)}>
+                        恢复版本 {item.version}
+                      </button>
+                    )}
+                  </div>
+                </details>
               </li>
             ))}
           </ol>
@@ -113,6 +149,18 @@ export function MemoryHistory({
           )}
         </>
       )}
+      <details className={styles.currentVersion}>
+        <summary>
+          <Eye size={21} aria-hidden="true" /> <span>查看当前版本（v{memory.version}）</span>
+        </summary>
+        <div>
+          <h3>当前记忆 · 只读</h3>
+          <p className={styles.content}>{memory.content}</p>
+          <time className={styles.muted} dateTime={new Date(memory.updatedAtMillis).toISOString()}>
+            {new Date(memory.updatedAtMillis).toLocaleString('zh-CN')}
+          </time>
+        </div>
+      </details>
     </section>
   );
 }

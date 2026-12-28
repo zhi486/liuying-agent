@@ -14,6 +14,18 @@ class MemoryToolExecutorTest {
     private val dao = TestMemoryDao()
     private var clock = 2000L
     private val executor = MemoryToolExecutor(dao, { grant }, { clock })
+    @Test fun 多个主题分别召回独立记忆且不让新记录占满名额() = runTest {
+        fun id() = java.util.UUID.randomUUID().toString()
+        val first = dao.create("local", id(), "我的职业是教师", 100)
+        val second = dao.create("local", id(), "我的专业是数学", 200)
+        repeat(6) { dao.create("local", id(), "我喜欢跑步第${it}组", 300L + it) }
+        dao.create("other", id(), "我的专业是物理", 400)
+        val result = executor.execute(turn, "search_1", "memory.search",
+            buildJsonObject { put("query", "跑步、职业、专业") }) as MemoryToolResult.Found
+        assertEquals(5, result.items.size)
+        assertEquals(listOf(first.id, second.id), result.items.drop(1).take(2).map { it.id })
+        assertEquals(5, result.items.distinctBy { it.id }.size)
+    }
     private fun upsert(text: String = "我喜欢夜跑", target: MemoryRef? = null, category: String = "preference") = buildJsonObject {
         put("category", category); put("evidence", text)
         put("target", target?.let { buildJsonObject { put("id", it.id); put("version", it.version) } } ?: JsonNull)
@@ -415,6 +427,8 @@ class MemoryToolExecutorTest {
         var readFailure: Exception? = null
         var afterSearch: () -> Unit = {}
         override suspend fun find(ownerId: String, id: String) = memories[id]?.takeIf { it.ownerId == ownerId }
+        override suspend fun findSelected(ownerId: String, ids: List<String>) =
+            memories.values.filter { it.ownerId == ownerId && it.id in ids }
         override suspend fun insert(memory: MemoryEntity) { check(!memories.containsKey(memory.id)); memories[memory.id] = memory }
         override suspend fun count(ownerId: String) = memories.values.count { it.ownerId == ownerId && it.deletedAtMillis == null }
         override suspend fun rows(ownerId: String, offset: Int, limit: Int) = memories.values.filter { it.ownerId == ownerId && it.deletedAtMillis == null }

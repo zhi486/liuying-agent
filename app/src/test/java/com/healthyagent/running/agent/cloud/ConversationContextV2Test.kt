@@ -34,11 +34,52 @@ class ConversationContextV2Test {
         )) assertTrue(runCatching { ConversationContextV2.validate(invalid) }.isFailure)
     }
 
+    @Test fun 原生合并必须使用当前近期回合与当前摘要来源() {
+        val id = "11111111-1111-4111-8111-111111111111"
+        val turns = (1..5).map {
+            ConversationSummaryPolicy.Turn(
+                "33333333-3333-4333-8333-" + it.toString().padStart(12, '0'), "问题", "回答",
+                com.healthyagent.running.agent.memory.MemoryContextState(),
+            )
+        }
+        val plan = ConversationSummaryPolicy.plan(
+            ConversationSummaryPolicy.Scope(CloudTaskIdentity("https://agent.example", "owner", "device", "credential"),
+                id, "chat", null), turns, emptySet(),
+        )
+        val candidate = requireNotNull(plan.candidate)
+        val recent = buildJsonObject {
+            put("version", "conversation_v1"); put("id", id); put("approved", true)
+            put("messages", buildJsonArray {
+                repeat(4) {
+                    add(buildJsonObject { put("role", "user"); put("text", "问题") })
+                    add(buildJsonObject { put("role", "assistant"); put("text", "回答") })
+                }
+            })
+        }
+        val completed = buildJsonObject {
+            put("requestId", id); put("fingerprint", candidate.fingerprint)
+            put("sourceIds", JsonArray(candidate.sourceIds.map(::JsonPrimitive))); put("text", "合成摘要")
+        }
+        assertEquals(completed, ConversationContextV2.fromCompleted(recent, plan.recentIds, plan, completed)?.get("summary"))
+        assertNull(ConversationContextV2.fromCompleted(recent, plan.recentIds.reversed(), plan, completed))
+        assertNull(ConversationContextV2.fromCompleted(recent, plan.recentIds, plan,
+            JsonObject(completed + ("fingerprint" to JsonPrimitive("b".repeat(64))))))
+        val overlap = plan.copy(recentIds = listOf(candidate.sourceIds.single()) + plan.recentIds.drop(1))
+        assertNull(ConversationContextV2.fromCompleted(recent, overlap.recentIds, overlap, completed))
+    }
+
     @Test fun 共享样本编码一致且旧版拒绝新版() {
         val root = generateSequence(File(System.getProperty("user.dir")!!)) { it.parentFile }
             .first { File(it, "contracts/agent/conversation-v2.json").isFile }
         val sample = Json.parseToJsonElement(File(root, "contracts/agent/conversation-v2.json").readText()).jsonObject
         assertEquals(sample, Json.parseToJsonElement(ConversationContextV2.encode(sample)))
+        val identity = CloudTaskIdentity("https://agent.example", "owner", "device", "credential")
+        val intent = CloudTaskIntent.confirm(identity, "继续", true, 1L).copy(
+            conversationId = sample.getValue("id").jsonPrimitive.content,
+            conversationJson = sample.toString(),
+        )
+        assertEquals(sample, intent.submission().getValue("conversation"))
+        assertEquals(sample, intent.copy(submissionAttempted = true).submission().getValue("conversation"))
         assertTrue(runCatching { ConversationContext.validate(sample) }.isFailure)
         val summary = sample.getValue("summary").jsonObject
         for (invalid in listOf(

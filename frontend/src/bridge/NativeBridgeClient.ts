@@ -80,7 +80,13 @@ export class NativeBridgeClient {
           this.pendingCommands.delete(commandId);
           reject(new Error('原生命令响应超时'));
         },
-        name === 'mcp.discover' ? 40_000 : 10_000,
+        name === 'attachment.pick'
+          ? 120_000
+          : name === 'attachment.ask'
+            ? 60_000
+            : name === 'mcp.discover'
+              ? 40_000
+              : 10_000,
       );
       this.pendingCommands.set(commandId, { resolve, reject, timeout });
 

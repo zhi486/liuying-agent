@@ -50,16 +50,18 @@ export function createCloudTasks({
   now?: () => number;
 }) {
   const auth = createDeviceAuth({ db, now });
-  function cleanup(time: number, context?: Context): BudgetStatement[] {
+  function cleanup(time: number, context?: Context, deadlinesOnly = false): BudgetStatement[] {
     const gate = context ? `owner_id = ? AND ${VALID_DEVICE}` : '1 = 1';
     const values = context ? [context.ownerId, ...gateValues(context)] : [];
-    return [
-      db
+    const deadlines = db
         .prepare(
           `UPDATE agent_cloud_tasks SET status = 'timed_out', reason = 'deadline', updated_at = MAX(updated_at, ?, ${DATABASE_TIME_SQL})
         WHERE ${ACTIVE} AND deadline_at <= MAX(?, ${DATABASE_TIME_SQL}) AND ${gate}`,
         )
-        .bind(time, time, ...values),
+        .bind(time, time, ...values);
+    if (deadlinesOnly) return [deadlines];
+    return [
+      deadlines,
       db
         .prepare(
           `UPDATE agent_cloud_tasks SET result_json = NULL, result_state = 'expired'
@@ -81,14 +83,16 @@ export function createCloudTasks({
       )
       .bind(context.ownerId, key, ...gateValues(context));
   }
-  async function transaction(context: Context, statements: BudgetStatement[]) {
+  async function transaction(context: Context, statements: BudgetStatement[], mode: 'all' | 'claim' | 'read' = 'all') {
+    // 接单已清理历史结果和指纹。认领只需收敛截止状态，不再重复扫描历史。
+    const maintenance = mode === 'read' ? [] : cleanup(context.time, context, mode === 'claim');
     const results = await db.batch([
-      ...cleanup(context.time, context),
+      ...maintenance,
       ...statements,
       db.prepare(`SELECT 1 WHERE ${VALID_DEVICE}`).bind(...gateValues(context)),
     ]);
     if (!results.at(-1)?.results.length) throw new CloudError('unauthenticated');
-    return results.slice(3, -1);
+    return results.slice(maintenance.length, -1);
   }
   function required(row: Record<string, unknown> | undefined) {
     if (!row) throw new CloudError('not_found');
@@ -98,8 +102,21 @@ export function createCloudTasks({
     const principal = await auth.authenticate(authorization);
     const id = uuid(key);
     const context = { ...principal, time: timestamp(now) };
-    const result = await transaction(context, [select(context, column, id)]);
-    return view(required(result[0]?.results[0]), timestamp(now));
+    // 普通轮询只读。目标到期时沿用原事务清理并重读，其他任务由写入和定时维护清理。
+    const [result] = await transaction(context, [select(context, column, id)], 'read');
+    const row = required(result?.results[0]);
+    const time = timestamp(now);
+    const observed = Math.max(time, Number(row.observed_at));
+    if (
+      ((row.status === 'queued' || row.status === 'running') && Number(row.deadline_at) <= observed) ||
+      (row.result_state === 'available' && Number(row.result_expires_at) <= observed) ||
+      (row.payload_digest !== null && Number(row.payload_expires_at) <= observed)
+    ) {
+      const latest = { ...context, time: observed };
+      const refreshed = await transaction(latest, [select(latest, column, id)]);
+      return view(required(refreshed[0]?.results[0]), timestamp(now));
+    }
+    return view(row, time);
   }
   async function change(
     authorization: unknown,
@@ -137,7 +154,7 @@ export function createCloudTasks({
     return view(row, timestamp(now));
   }
   return {
-    accept(authorization: unknown, input: unknown) {
+    accept(authorization: unknown, input: unknown, extendedMcpDeadline = false) {
       return cloudOperation(async () => {
         const principal = await auth.authenticate(authorization);
         const { task, clientRequestId } = parseSubmission(input);
@@ -151,7 +168,8 @@ export function createCloudTasks({
               `INSERT INTO agent_cloud_tasks
           (id, owner_id, device_id, client_request_id, payload_digest, payload_expires_at, status, accepted_at, deadline_at, updated_at)
           SELECT ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ? WHERE ${VALID_DEVICE}
-          AND NOT EXISTS (SELECT 1 FROM agent_cloud_tasks WHERE owner_id = ? AND (client_request_id = ? OR ${ACTIVE}))
+          AND NOT EXISTS (SELECT 1 FROM agent_cloud_tasks WHERE owner_id = ? AND client_request_id = ?)
+          AND NOT EXISTS (SELECT 1 FROM agent_cloud_tasks WHERE owner_id = ? AND ${ACTIVE})
           AND NOT EXISTS (SELECT 1 FROM agent_request_purges WHERE owner_id = ? AND client_request_id = ?)`,
             )
             .bind(
@@ -162,11 +180,12 @@ export function createCloudTasks({
               hash,
               time + DAY,
               time,
-              time + 30000,
+              time + (extendedMcpDeadline && task.mcpTools ? 60000 : 30000),
               time,
               ...gateValues(context),
               principal.ownerId,
               clientRequestId,
+              principal.ownerId,
               principal.ownerId,
               clientRequestId,
             ),
@@ -253,7 +272,7 @@ export function createCloudTasks({
               ...gateValues(context),
             ),
           select(context, 'id', id),
-        ]);
+        ], 'claim');
         required(results[1]?.results[0]);
         if (results[0]?.meta.changes !== 1) throw new CloudError('inactive');
         return { taskId: id, token };

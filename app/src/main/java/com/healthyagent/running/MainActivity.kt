@@ -44,6 +44,9 @@ import com.healthyagent.running.data.health.HealthConnectSync
 import com.healthyagent.running.data.sensor.RunningService
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
+import org.koin.android.ext.android.getKoin
+import com.healthyagent.running.data.local.SettingsSnapshot
+import java.util.concurrent.atomic.AtomicReference
 
 class MainActivity : ComponentActivity() {
 
@@ -90,6 +93,17 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 与界面初始化并行读取同一份设置快照，语音服务仍等待真实设置就绪。
+        val container = getKoin()
+        // 首次推断资源类型会初始化系统 MIME 表，与 WebView 启动并行。
+        if (BuildConfig.WEB_UI_ENABLED) {
+            lifecycleScope.launch(Dispatchers.IO) {
+                java.net.URLConnection.guessContentTypeFromName("index.html")
+            }
+        }
+        lifecycleScope.launch(Dispatchers.IO) {
+            container.get<AtomicReference<SettingsSnapshot>>()
+        }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 mcpConfirmation.requesting.collect { request ->

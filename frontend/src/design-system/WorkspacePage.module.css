@@ -19,7 +19,7 @@
 .heading h1 {
   margin: 0;
   font-size: 1.55rem;
-  font-weight: 720;
+  font-weight: var(--weight-heading);
   letter-spacing: 0;
   line-height: 1.2;
 }
@@ -76,9 +76,9 @@
 .panelHeading h2 {
   margin: 0;
   font-size: 0.98rem;
-  font-weight: 700;
+  font-weight: var(--weight-strong);
   letter-spacing: 0;
-  line-height: 1.35;
+  line-height: var(--leading-heading);
 }
 
 .panelHeading p {

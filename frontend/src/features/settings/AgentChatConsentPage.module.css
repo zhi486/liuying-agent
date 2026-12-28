@@ -4,6 +4,9 @@
 }
 .actions {
   min-width: 0;
+  padding: var(--space-3);
+  border-radius: var(--radius-card);
+  background: var(--brand-selection-fill);
 }
 .service {
   color: var(--text-muted);

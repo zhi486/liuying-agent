@@ -18,7 +18,7 @@
   border: 0;
   color: var(--text-muted);
   min-height: 44px;
-  font-size: 0.75rem;
+  font-size: var(--text-caption);
   cursor: pointer;
 }
 .stats {
@@ -27,7 +27,7 @@
   gap: 0.7rem;
   margin: 0.75rem 0 1rem;
   color: var(--text-muted);
-  font-size: 0.75rem;
+  font-size: var(--text-caption);
   font-variant-numeric: tabular-nums;
 }
 .stats > span:first-child {
@@ -35,7 +35,7 @@
 }
 .stats strong {
   color: var(--text);
-  font-size: 1rem;
+  font-size: var(--text-section-title);
   font-weight: 500;
 }
 .chart {
@@ -45,7 +45,7 @@
   overflow: visible;
 }
 .chart text {
-  fill: var(--text-faint);
+  fill: var(--text-muted);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
@@ -81,9 +81,9 @@
 }
 .coverage,
 .notice {
-  font-size: 0.75rem;
+  font-size: var(--text-caption);
   color: var(--text-muted);
-  line-height: 1.7;
+  line-height: var(--leading-message);
 }
 .notice {
   margin-top: 2rem;
@@ -144,7 +144,7 @@
 .distributionTitle {
   font-size: 14px;
   color: var(--text-muted);
-  font-weight: 400;
+  font-weight: var(--weight-regular);
   margin: 1.8rem 0 1.2rem;
 }
 .zones {
@@ -209,7 +209,7 @@
 .explanation {
   color: var(--text-muted);
   font-size: 11px;
-  line-height: 1.7;
+  line-height: var(--leading-message);
   margin-top: 24px;
 }
 .explanation summary {
@@ -223,7 +223,7 @@
   }
   .stats {
     gap: 0.4rem;
-    font-size: 0.75rem;
+    font-size: var(--text-caption);
   }
   .dialog .stats strong {
     font-size: 1.25rem;
@@ -252,6 +252,6 @@
   color: var(--accent);
 }
 .metricTabs button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
+  outline: var(--focus-ring-width) solid var(--accent);
+  outline-offset: var(--focus-ring-offset);
 }

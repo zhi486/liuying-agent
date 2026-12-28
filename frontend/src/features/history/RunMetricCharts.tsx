@@ -19,9 +19,11 @@ const titles = { pace: '跑步配速区间', heartRate: '跑步心率区间' };
 export function RunMetricCharts({
   record,
   previewSamples,
+  paceOnly = false,
 }: {
   record: RecordSummary;
   previewSamples?: RunMetricSample[];
+  paceOnly?: boolean;
 }) {
   const [samples, setSamples] = useState<RunMetricSample[] | null>(null);
   const [error, setError] = useState('');
@@ -98,18 +100,20 @@ export function RunMetricCharts({
     return <p className={styles.notice}>本次记录未采集五秒序列，无法还原曲线。</p>;
   return (
     <>
-      <div className={styles.metricTabs} role="group" aria-label="曲线指标">
-        {(['pace', 'heartRate'] as const).map((metric) => (
-          <button
-            key={metric}
-            type="button"
-            aria-pressed={kind === metric}
-            onClick={() => setKind(metric)}
-          >
-            {metric === 'pace' ? '配速' : '心率'}
-          </button>
-        ))}
-      </div>
+      {!paceOnly && (
+        <div className={styles.metricTabs} role="group" aria-label="曲线指标">
+          {(['pace', 'heartRate'] as const).map((metric) => (
+            <button
+              key={metric}
+              type="button"
+              aria-pressed={kind === metric}
+              onClick={() => setKind(metric)}
+            >
+              {metric === 'pace' ? '配速' : '心率'}
+            </button>
+          ))}
+        </div>
+      )}
       <section className={styles.card} key={kind} aria-label={titles[kind]}>
         <header className={styles.cardHeader}>
           <h2>{titles[kind]}</h2>

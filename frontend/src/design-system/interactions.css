@@ -103,6 +103,8 @@
 .choice-control[data-kind='switch'] .choice-visual {
   display: block;
   position: relative;
+  background: var(--line);
+  border-color: transparent;
   width: var(--switch-width);
   height: var(--switch-height);
   border-radius: var(--radius-pill);
@@ -115,12 +117,26 @@
   width: var(--switch-thumb);
   height: var(--switch-thumb);
   border-radius: var(--radius-circle);
-  background: var(--text-muted);
+  background: var(--light-page-white);
+  box-shadow: 0 1px 3px var(--shadow-strong);
   transform: translateX(0);
   transition: transform var(--motion-switch) cubic-bezier(0.2, 0.8, 0.3, 1.08);
 }
+.choice-control[data-kind='switch'] > input:checked + .choice-visual {
+  background: var(--light-page-white);
+  border-color: transparent;
+}
+.choice-control[data-kind='switch'] .choice-visual::before {
+  position: absolute;
+  inset: -1px;
+  border-radius: var(--radius-pill);
+  background: var(--brand-switch-fill);
+  opacity: var(--brand-switch-opacity);
+}
+.choice-control[data-kind='switch'] > input:checked + .choice-visual::before {
+  content: '';
+}
 .choice-control[data-kind='switch'] > input:checked + .choice-visual::after {
-  background: var(--accent-ink);
   transform: translateX(var(--switch-travel));
 }
 .choice-control[data-kind='switch'][data-spring] > input + .choice-visual::after {

@@ -10,6 +10,7 @@ export function AgentChatConsentPage() {
   const status = useBridgeStore((state) => state.status);
   const [listing, setListing] = useState<CloudListing | null>(null);
   const [agreed, setAgreed] = useState(false);
+  const [summaryAgreed, setSummaryAgreed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
@@ -19,6 +20,7 @@ export function AgentChatConsentPage() {
     const request = ++epoch.current;
     setListing(null);
     setAgreed(false);
+    setSummaryAgreed(false);
     setError('');
     locked.current = false;
     setBusy(false);
@@ -38,13 +40,14 @@ export function AgentChatConsentPage() {
     };
   }, [status, revision]);
 
-  async function save(enabled: boolean) {
+  async function save(enabled: boolean, summary = false) {
+    const identityToken = summary ? listing?.summaryConsentContext : listing?.chatConsentContext;
     if (
       status !== 'ready' ||
       locked.current ||
       !listing?.configured ||
-      !listing.chatConsentContext ||
-      (enabled && !agreed)
+      !identityToken ||
+      (enabled && !(summary ? summaryAgreed : agreed))
     )
       return;
     locked.current = true;
@@ -52,21 +55,29 @@ export function AgentChatConsentPage() {
     setError('');
     const request = epoch.current;
     try {
-      const result = await sendNativeCommand('cloud.chatConsent', {
-        identityToken: listing.chatConsentContext,
-        enabled,
-      });
+      const result = await sendNativeCommand(
+        summary ? 'cloud.summaryConsent' : 'cloud.chatConsent',
+        {
+          identityToken,
+          enabled,
+        },
+      );
       if (request !== epoch.current) return;
       if (result.status !== 'accepted') throw new Error();
       const next = cloudListingSchema.parse(result.data);
-      if (next.chatConsentContext !== listing.chatConsentContext || next.chatAuthorized !== enabled)
+      if (
+        (summary ? next.summaryConsentContext : next.chatConsentContext) !== identityToken ||
+        (summary ? next.summaryAuthorized : next.chatAuthorized) !== enabled
+      )
         throw new Error();
       setListing(next);
-      setAgreed(false);
+      if (summary) setSummaryAgreed(false);
+      else setAgreed(false);
     } catch {
       if (request === epoch.current) {
         setListing(null);
         setAgreed(false);
+        setSummaryAgreed(false);
         setError('操作结果尚未确认，请重新读取授权状态；不会自动重试。');
       }
     } finally {
@@ -106,6 +117,19 @@ export function AgentChatConsentPage() {
             onAgree={setAgreed}
             onToggle={(enabled) => void save(enabled)}
           />
+          {listing.summaryConsentContext && (
+            <AuthorizationSwitch
+              label="长对话摘要"
+              status={listing.summaryAuthorized ? '摘要授权已开启' : '摘要授权未开启'}
+              checked={listing.summaryAuthorized === true}
+              pending={busy}
+              summary="开启后，最多发送当前会话的 8 轮较早问答，合计不超过 12000 字符。生成摘要会额外调用模型并可能产生费用。发送带摘要的聊天时仍需单次确认。"
+              agreement="我同意发送上述历史问答以生成摘要"
+              agreed={summaryAgreed}
+              onAgree={setSummaryAgreed}
+              onToggle={(enabled) => void save(enabled, true)}
+            />
+          )}
           <p className={consentStyles.service}>当前服务：{listing.origin ?? '尚未配置'}</p>
           {busy && <p role="status">正在保存授权…</p>}
         </section>

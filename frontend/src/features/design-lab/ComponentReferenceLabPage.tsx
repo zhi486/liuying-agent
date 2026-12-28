@@ -5,6 +5,7 @@ import { BackLink } from '../../design-system/BackControl';
 import { MotionReferenceSection } from './MotionReferenceSection';
 
 import styles from './ComponentReferenceLabPage.module.css';
+import { DesignSystemReferenceSection } from './DesignSystemReferenceSection';
 import { ComposerReferenceSection } from './ComposerReferenceSection';
 import { ConversationManagementReferenceSection } from './ConversationManagementReferenceSection';
 import { ConversationRowReferenceSection } from './ConversationRowReferenceSection';
@@ -1086,6 +1087,7 @@ function ComponentReferenceLabContent() {
           <Link to="/design/reference?preview=motion">打开交互动效预览</Link>
         </header>
 
+        <DesignSystemReferenceSection />
         <nav className={styles.componentGroups} aria-label="组件分组">
           <button
             type="button"

@@ -10,11 +10,13 @@ import {
   PlugsConnected,
   ShieldCheck,
   Sun,
+  X,
   type Icon,
 } from '@phosphor-icons/react';
 import {
   useEffect,
   useMemo,
+  useRef,
   useState,
   type Dispatch,
   type FormEvent,
@@ -28,7 +30,6 @@ import type { AppSnapshot, SettingsUpdateBody } from '../../bridge/contract';
 import styles from './SettingsPage.module.css';
 import { ChoiceInput } from '../../design-system/ChoiceInput';
 import { useNativeSettings } from './useNativeSettings';
-import { LoadingSkeleton } from '../../design-system/LoadingSkeleton';
 import { useKnowledgePreferences } from './useKnowledgePreferences';
 
 type SettingsSnapshot = AppSnapshot['settings'];
@@ -63,6 +64,18 @@ interface RunPreferencesDraft {
   motionPreference: SettingsSnapshot['motionPreference'];
 }
 
+const emptyDraft: RunPreferencesDraft = {
+  targetPace: '',
+  targetDistance: '',
+  maxHeartRate: '',
+  hrAlertThresholdBpm: '',
+  hrAlertRepeatIntervalSec: '',
+  ttsEnabled: false,
+  ttsMinIntervalSec: '',
+  coachTone: 'balanced',
+  motionPreference: 'system',
+};
+
 const agentSettingsLinks: AgentSettingsLink[] = [
   {
     id: 'usage',
@@ -82,7 +95,7 @@ const agentSettingsLinks: AgentSettingsLink[] = [
   },
   {
     id: 'plugins',
-    title: 'MCP 插件',
+    title: '插件',
     description: '连接工具与数据源，管理本机插件授权',
     category: '连接',
     to: '/settings/plugins',
@@ -271,33 +284,48 @@ export function SettingsPage() {
   };
 
   if (bridgeStatus === 'unavailable') return <SettingsUnavailable />;
-  if ((bridgeStatus === 'connecting' || isLoading) && !settings) return <SettingsLoading />;
-  if (!settings || !draft) {
+  const initialLoading =
+    !draft && (bridgeStatus === 'connecting' || isLoading || settings !== null);
+  if (!initialLoading && (!settings || !draft)) {
     return <SettingsError message={error ?? '暂时无法读取本地设置'} onRetry={query} />;
   }
 
   const isRunActive =
     bridgeSnapshot?.session.state === 'running' || bridgeSnapshot?.session.state === 'paused';
 
+  const showRunReturn = isRunActive || bridgeSnapshot?.session.state === 'preparing';
+  const formDraft = draft ?? emptyDraft;
+
   return (
-    <section className="standard-page settings-page">
+    <section className="standard-page settings-page" aria-busy={initialLoading || undefined}>
       <div className={styles.pageMeta}>
-        <p className="eyebrow">按你的习惯陪跑</p>
+        {showRunReturn ? (
+          <Link to="/run" className={styles.activeRunReturn}>
+            返回跑步页
+          </Link>
+        ) : (
+          <p className="eyebrow">按你的习惯陪跑</p>
+        )}
         <span
           className={styles.syncState}
-          data-state={isSaving ? 'saving' : isLoading ? 'loading' : 'ready'}
+          data-state={isSaving ? 'saving' : isLoading || initialLoading ? 'loading' : 'ready'}
           role="status"
         >
-          {isSaving || isLoading ? (
+          {isSaving || isLoading || initialLoading ? (
             <CircleNotch size={14} className={styles.syncStateIcon} aria-hidden="true" />
           ) : (
             <CheckCircle size={14} className={styles.syncStateIcon} aria-hidden="true" />
           )}
-          {isSaving ? '保存中' : isLoading ? '同步中' : '本机已同步'}
+          {isSaving ? '保存中' : isLoading || initialLoading ? '同步中' : '本机已同步'}
         </span>
       </div>
 
-      <section className={styles.knowledgePreferences} aria-labelledby="knowledge-settings-title">
+      <section
+        className={styles.knowledgePreferences}
+        aria-labelledby="knowledge-settings-title"
+        data-loading={initialLoading || undefined}
+        inert={initialLoading || undefined}
+      >
         <h2 id="knowledge-settings-title">知识库</h2>
         <label>
           <span>运动健康</span>
@@ -328,7 +356,12 @@ export function SettingsPage() {
           />
         </label>
       </section>
-      <section className={styles.agentLinksSection} aria-labelledby="agent-links-title">
+      <section
+        className={styles.agentLinksSection}
+        aria-labelledby="agent-links-title"
+        data-loading={initialLoading || undefined}
+        inert={initialLoading || undefined}
+      >
         <div className={styles.agentLinksHeading}>
           <h2 id="agent-links-title">Agent 与数据</h2>
           <span>本机</span>
@@ -373,246 +406,246 @@ export function SettingsPage() {
         </nav>
       </section>
 
-      {isRunActive ? (
-        <p className={styles.notice} role="status">
-          本次跑步继续使用开跑时的配置；现在的修改会在下一次开跑时生效。
-        </p>
-      ) : null}
-
-      <section className="setting-section" aria-labelledby="appearance-title">
-        <div className="section-heading">
-          <div>
-            <h2 id="appearance-title">界面外观</h2>
-            <p>偏好保存在手机本地，并作用于整个 App</p>
+      <div
+        className={styles.settingsDetails}
+        data-loading={initialLoading || undefined}
+        inert={initialLoading || undefined}
+      >
+        <section className="setting-section" aria-labelledby="appearance-title">
+          <div className="section-heading">
+            <div>
+              <h2 id="appearance-title">界面外观</h2>
+              <p>偏好保存在手机本地，并作用于整个 App</p>
+            </div>
           </div>
-        </div>
-        <div className={styles.themeCanvasWindow}>
-          <div className={styles.themeCanvasWindowHeader} aria-hidden="true">
-            <span>界面画布</span>
-            <small>晨光 / 夜萤</small>
-          </div>
-          <div
-            className={styles.themeCanvasOptions}
-            role="radiogroup"
-            aria-label="界面主题"
-            aria-busy={isSaving}
-          >
-            {themeOptions.map((option) => {
-              const OptionIcon = option.icon;
-              const selected = activeTheme === option.id;
+          <div className={styles.themeCanvasWindow}>
+            <div className={styles.themeCanvasWindowHeader} aria-hidden="true">
+              <span>界面画布</span>
+              <small>晨光 / 夜萤</small>
+            </div>
+            <div
+              className={styles.themeCanvasOptions}
+              role="radiogroup"
+              aria-label="界面主题"
+              aria-busy={isSaving}
+            >
+              {themeOptions.map((option) => {
+                const OptionIcon = option.icon;
+                const selected = !initialLoading && activeTheme === option.id;
 
-              return (
-                <button
-                  key={option.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={selected}
-                  aria-label={`${option.label}，${option.description}`}
-                  className={styles.themeCanvasOption}
-                  data-theme-choice={option.id}
-                  tabIndex={selected ? 0 : -1}
-                  disabled={isSaving}
-                  onClick={() => void updateTheme(option.id)}
-                  onKeyDown={(event) =>
-                    moveThemeSelection(event, option.id, (nextTheme) => void updateTheme(nextTheme))
-                  }
-                >
-                  <MiniThemeCanvas theme={option.id} />
-                  <span className={styles.themeCanvasCaption}>
-                    <span>
-                      <OptionIcon size={14} weight="regular" aria-hidden="true" />
-                      <strong>{option.label}</strong>
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    aria-label={`${option.label}，${option.description}`}
+                    className={styles.themeCanvasOption}
+                    data-theme-choice={option.id}
+                    tabIndex={selected ? 0 : -1}
+                    disabled={isSaving}
+                    onClick={() => void updateTheme(option.id)}
+                    onKeyDown={(event) =>
+                      moveThemeSelection(
+                        event,
+                        option.id,
+                        (nextTheme) => void updateTheme(nextTheme),
+                      )
+                    }
+                  >
+                    <MiniThemeCanvas theme={option.id} />
+                    <span className={styles.themeCanvasCaption}>
+                      <span>
+                        <OptionIcon size={14} weight="regular" aria-hidden="true" />
+                        <strong>{option.label}</strong>
+                      </span>
+                      {selected ? <Check size={13} weight="bold" aria-hidden="true" /> : null}
                     </span>
-                    {selected ? <Check size={13} weight="bold" aria-hidden="true" /> : null}
-                  </span>
-                </button>
-              );
-            })}
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
 
-      <section className="setting-section" aria-labelledby="deepseek-title">
-        <div className="section-heading">
-          <div>
-            <h2 id="deepseek-title">DeepSeek 实时陪伴</h2>
-            <p>
-              {!settings.deepseekApiKeyConfigured
-                ? '未配置'
-                : settings.llmEnabled
-                  ? 'AI 陪伴已启用，尚未验证连接'
-                  : '已配置，AI 陪伴关闭'}
+        <section className="setting-section" aria-labelledby="deepseek-title">
+          <div className="section-heading">
+            <div>
+              <h2 id="deepseek-title">DeepSeek 实时陪伴</h2>
+              <p className={styles.companionStatus}>
+                {!settings?.deepseekApiKeyConfigured
+                  ? '未配置'
+                  : (settings?.llmEnabled ?? false)
+                    ? 'AI 陪伴已启用，尚未验证连接'
+                    : '已配置，AI 陪伴关闭'}
+              </p>
+            </div>
+          </div>
+          <label className={styles.switchRow}>
+            <span>
+              <strong>AI 陪伴</strong>
+              <small>在线时尝试追加短鼓励；失败只保留核心提示</small>
+            </span>
+            <ChoiceInput
+              variant="switch"
+              checked={settings?.llmEnabled ?? false}
+              disabled={isSaving || !settings?.deepseekApiKeyConfigured}
+              onChange={(event) => void updateCompanion(event.target.checked)}
+            />
+          </label>
+          <button
+            type="button"
+            className={`secondary-button ${styles.companionConfig}`}
+            disabled={isRunActive || isConfiguring || bridgeSnapshot?.session.state === 'preparing'}
+            onClick={() => void configureDeepseek()}
+          >
+            {settings?.deepseekApiKeyConfigured ? '更换 DeepSeek 密钥' : '配置 DeepSeek 密钥'}
+          </button>
+          <p>密钥仅在原生私密窗口填写；保存不会自动开启、检测或试听。跑步及暂停期间不可更换。</p>
+          {configurationError ? (
+            <p className={styles.error} role="alert">
+              {configurationError}
             </p>
-          </div>
-        </div>
-        <label className={styles.switchRow}>
-          <span>
-            <strong>AI 陪伴</strong>
-            <small>在线时尝试追加短鼓励；失败只保留核心提示</small>
-          </span>
-          <ChoiceInput
-            variant="switch"
-            checked={settings.llmEnabled}
-            disabled={isSaving || !settings.deepseekApiKeyConfigured}
-            onChange={(event) => void updateCompanion(event.target.checked)}
-          />
-        </label>
-        <button
-          type="button"
-          className="secondary-button"
-          disabled={isRunActive || isConfiguring || bridgeSnapshot?.session.state === 'preparing'}
-          onClick={() => void configureDeepseek()}
-        >
-          {settings.deepseekApiKeyConfigured ? '更换 DeepSeek 密钥' : '配置 DeepSeek 密钥'}
-        </button>
-        <p>密钥仅在原生私密窗口填写；保存不会自动开启、检测或试听。跑步及暂停期间不可更换。</p>
-        {configurationError ? (
-          <p className={styles.error} role="alert">
-            {configurationError}
-          </p>
-        ) : null}
-      </section>
-
-      <form className={styles.form} onSubmit={(event) => void saveRunPreferences(event)}>
-        <section className="setting-section" aria-labelledby="running-title">
-          <div className="section-heading">
-            <div>
-              <h2 id="running-title">跑步偏好</h2>
-              <p>目标留空即自由跑；最大心率用于训练分区，警戒心率单独设置</p>
-            </div>
-          </div>
-          <div className={styles.fieldGrid}>
-            <label>
-              <span>目标配速</span>
-              <input
-                inputMode="numeric"
-                placeholder="例如 6:15"
-                value={draft.targetPace}
-                onChange={(event) => patchDraft({ targetPace: event.target.value })}
-              />
-              <small>分:秒 /km，可留空</small>
-            </label>
-            <label>
-              <span>目标距离</span>
-              <input
-                inputMode="decimal"
-                placeholder="例如 5"
-                value={draft.targetDistance}
-                onChange={(event) => patchDraft({ targetDistance: event.target.value })}
-              />
-              <small>公里，可留空</small>
-            </label>
-            <label>
-              <span>最大心率</span>
-              <input
-                inputMode="numeric"
-                value={draft.maxHeartRate}
-                onChange={(event) => patchDraft({ maxHeartRate: event.target.value })}
-              />
-              <small>80-240 bpm</small>
-            </label>
-            <label>
-              <span>警戒心率</span>
-              <input
-                inputMode="numeric"
-                placeholder={automaticThresholdLabel(draft.maxHeartRate)}
-                value={draft.hrAlertThresholdBpm}
-                onChange={(event) => patchDraft({ hrAlertThresholdBpm: event.target.value })}
-              />
-              <small>
-                80-240 bpm；留空沿用分区门槛，连续达到 10 秒后提醒。自动值并非个体医学评估。
-              </small>
-            </label>
-            <label>
-              <span>高心率重复提醒间隔</span>
-              <input
-                inputMode="numeric"
-                value={draft.hrAlertRepeatIntervalSec}
-                onChange={(event) => patchDraft({ hrAlertRepeatIntervalSec: event.target.value })}
-              />
-              <small>30-300 秒，默认 120 秒；仅影响高心率重复提醒，下次跑步生效。</small>
-            </label>
-          </div>
+          ) : null}
         </section>
 
-        <section className="setting-section" aria-labelledby="coach-title">
-          <div className="section-heading">
-            <div>
-              <h2 id="coach-title">流萤教练</h2>
-              <p>保持克制，只在需要时出现</p>
+        <form className={styles.form} onSubmit={(event) => void saveRunPreferences(event)}>
+          <section className="setting-section" aria-labelledby="running-title">
+            <div className="section-heading">
+              <div>
+                <h2 id="running-title">跑步偏好</h2>
+                <p>目标留空即自由跑；最大心率用于训练分区，警戒心率单独设置</p>
+              </div>
             </div>
-          </div>
-          <div className={styles.fieldGrid}>
-            <label className={styles.switchRow}>
-              <span>
-                <strong>语音提醒</strong>
-                <small>关闭后仍保留屏幕提示</small>
-              </span>
-              <span className={styles.voiceToggleControl}>
-                <span aria-hidden="true" className={styles.voiceToggleState}>
-                  {draft.ttsEnabled ? '已开启' : '已关闭'}
-                </span>
-                <ChoiceInput
-                  variant="switch"
-                  aria-label="语音提醒"
-                  checked={draft.ttsEnabled}
-                  onChange={(event) => patchDraft({ ttsEnabled: event.target.checked })}
+            <div className={styles.fieldGrid}>
+              <label>
+                <span>目标配速</span>
+                <input
+                  inputMode="numeric"
+                  placeholder="例如 6:15"
+                  value={formDraft.targetPace}
+                  onChange={(event) => patchDraft({ targetPace: event.target.value })}
                 />
-              </span>
-            </label>
-            <label>
-              <span>最短提醒间隔</span>
-              <input
-                inputMode="numeric"
-                disabled={!draft.ttsEnabled}
-                value={draft.ttsMinIntervalSec}
-                onChange={(event) => patchDraft({ ttsMinIntervalSec: event.target.value })}
+                <small>分:秒 /km，可留空</small>
+              </label>
+              <label>
+                <span>目标距离</span>
+                <input
+                  inputMode="decimal"
+                  placeholder="例如 5"
+                  value={formDraft.targetDistance}
+                  onChange={(event) => patchDraft({ targetDistance: event.target.value })}
+                />
+                <small>公里，可留空</small>
+              </label>
+              <label>
+                <span>最大心率</span>
+                <input
+                  inputMode="numeric"
+                  value={formDraft.maxHeartRate}
+                  onChange={(event) => patchDraft({ maxHeartRate: event.target.value })}
+                />
+                <small>80-240 bpm</small>
+              </label>
+              <label>
+                <span>警戒心率</span>
+                <input
+                  inputMode="numeric"
+                  placeholder={automaticThresholdLabel(formDraft.maxHeartRate)}
+                  value={formDraft.hrAlertThresholdBpm}
+                  onChange={(event) => patchDraft({ hrAlertThresholdBpm: event.target.value })}
+                />
+                <small>
+                  80-240 bpm；留空沿用分区门槛，连续达到 10 秒后提醒。自动值并非个体医学评估。
+                </small>
+              </label>
+              <label>
+                <span>高心率重复提醒间隔</span>
+                <input
+                  inputMode="numeric"
+                  value={formDraft.hrAlertRepeatIntervalSec}
+                  onChange={(event) => patchDraft({ hrAlertRepeatIntervalSec: event.target.value })}
+                />
+                <small>30-300 秒，默认 120 秒；仅影响高心率重复提醒，下次跑步生效。</small>
+              </label>
+            </div>
+          </section>
+
+          <section className="setting-section" aria-labelledby="coach-title">
+            <div className="section-heading">
+              <div>
+                <h2 id="coach-title">流萤教练</h2>
+                <p>保持克制，只在需要时出现</p>
+              </div>
+            </div>
+            <div className={styles.fieldGrid}>
+              <label className={styles.switchRow}>
+                <span>
+                  <strong>语音提醒</strong>
+                  <small>关闭后仍保留屏幕提示</small>
+                </span>
+                <span className={styles.voiceToggleControl}>
+                  <span aria-hidden="true" className={styles.voiceToggleState}>
+                    {formDraft.ttsEnabled ? '已开启' : '已关闭'}
+                  </span>
+                  <ChoiceInput
+                    variant="switch"
+                    aria-label="语音提醒"
+                    checked={formDraft.ttsEnabled}
+                    onChange={(event) => patchDraft({ ttsEnabled: event.target.checked })}
+                  />
+                </span>
+              </label>
+              <label>
+                <span>最短提醒间隔</span>
+                <input
+                  inputMode="numeric"
+                  disabled={!formDraft.ttsEnabled}
+                  value={formDraft.ttsMinIntervalSec}
+                  onChange={(event) => patchDraft({ ttsMinIntervalSec: event.target.value })}
+                />
+                <small>0-300 秒</small>
+              </label>
+              <PreferencePicker
+                title="陪跑语气"
+                value={formDraft.coachTone}
+                choices={{ gentle: '温和', balanced: '均衡', direct: '直接' }}
+                onChoose={(coachTone) => patchDraft({ coachTone })}
               />
-              <small>0-300 秒</small>
-            </label>
-            <label>
-              <span>陪跑语气</span>
-              <select
-                value={draft.coachTone}
-                onChange={(event) =>
-                  patchDraft({
-                    coachTone: event.target.value as SettingsSnapshot['coachTone'],
-                  })
-                }
-              >
-                <option value="gentle">温和</option>
-                <option value="balanced">均衡</option>
-                <option value="direct">直接</option>
-              </select>
-            </label>
-            <label>
-              <span>动态效果</span>
-              <select
-                value={draft.motionPreference}
-                onChange={(event) =>
-                  patchDraft({
-                    motionPreference: event.target.value as SettingsSnapshot['motionPreference'],
-                  })
-                }
-              >
-                <option value="system">跟随系统</option>
-                <option value="expressive">灵动</option>
-                <option value="balanced">均衡</option>
-                <option value="reduced">克制</option>
-                <option value="off">关闭</option>
-              </select>
-            </label>
-          </div>
-        </section>
+              <PreferencePicker
+                title="动态效果"
+                value={formDraft.motionPreference}
+                choices={{
+                  system: '跟随系统',
+                  expressive: '灵动',
+                  balanced: '均衡',
+                  reduced: '克制',
+                  off: '关闭',
+                }}
+                onChoose={(motionPreference) => patchDraft({ motionPreference })}
+              />
+            </div>
+          </section>
 
-        {validationError ? <p className={styles.error}>{validationError}</p> : null}
-        {error ? <p className={styles.error}>{error}</p> : null}
-        {savedMessage ? <p className={styles.saved}>{savedMessage}</p> : null}
+          {isRunActive ? (
+            <p className={styles.notice} role="status">
+              本次跑步继续使用开跑时的配置；现在的修改会在下一次开跑时生效。
+            </p>
+          ) : null}
 
-        <button className={`primary-button ${styles.saveButton}`} type="submit" disabled={isSaving}>
-          {isSaving ? '正在保存' : '保存跑步偏好'}
-        </button>
-      </form>
+          {validationError ? <p className={styles.error}>{validationError}</p> : null}
+          {error ? <p className={styles.error}>{error}</p> : null}
+          {savedMessage ? <p className={styles.saved}>{savedMessage}</p> : null}
+
+          <button
+            className={`primary-button ${styles.saveButton}`}
+            type="submit"
+            disabled={isSaving}
+          >
+            {isSaving ? '正在保存' : '保存跑步偏好'}
+          </button>
+        </form>
+      </div>
     </section>
   );
 }
@@ -625,15 +658,6 @@ function SettingsUnavailable() {
         <strong>未连接手机本地设置</strong>
         <p>请在 Android App 中打开此页。这里不会展示或保存虚构偏好。</p>
       </div>
-    </section>
-  );
-}
-
-function SettingsLoading() {
-  return (
-    <section className="standard-page settings-page">
-      <p className="eyebrow">正在同步</p>
-      <LoadingSkeleton label="正在读取本地设置" />
     </section>
   );
 }
@@ -746,4 +770,63 @@ function updateDraft(
   patch: Partial<RunPreferencesDraft>,
 ) {
   setDraft((current) => (current ? { ...current, ...patch } : current));
+}
+
+function PreferencePicker<T extends string>({
+  title,
+  value,
+  choices,
+  onChoose,
+}: {
+  title: string;
+  value: T;
+  choices: Record<T, string>;
+  onChoose: (choice: T) => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  return (
+    <>
+      <button
+        type="button"
+        className={styles.picker}
+        aria-haspopup="dialog"
+        onClick={() => dialog.current?.showModal()}
+      >
+        {title}
+        <span>{choices[value]}</span>
+        <CaretRight size={16} aria-hidden="true" />
+      </button>
+      <dialog
+        ref={dialog}
+        className={styles.choiceSheet}
+        aria-label={title}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) dialog.current?.close();
+        }}
+      >
+        <div>
+          <header>
+            <strong>{title}</strong>
+            <button type="button" aria-label="关闭" onClick={() => dialog.current?.close()}>
+              <X size={20} />
+            </button>
+          </header>
+          {(Object.keys(choices) as T[]).map((key) => (
+            <button
+              type="button"
+              key={key}
+              aria-pressed={value === key}
+              onClick={() => {
+                onChoose(key);
+                dialog.current?.close();
+              }}
+            >
+              {choices[key]}
+              {value === key && <Check size={18} weight="bold" aria-hidden="true" />}
+            </button>
+          ))}
+        </div>
+      </dialog>
+    </>
+  );
 }

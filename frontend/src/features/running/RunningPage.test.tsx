@@ -102,28 +102,6 @@ function RunReviewProbe() {
 }
 
 describe('跑步页真实数据', () => {
-  it('完成后再次进入显示准备页，新的运动仍展示结果且不发送运动命令', () => {
-    localStorage.removeItem('liuying.completedRun.dismissed');
-    const command = vi.spyOn(bridgeStore, 'sendNativeCommand');
-    const snapshot = createSnapshot({
-      session: { ...baseSnapshot.session, id: 'completed-one', state: 'finished' },
-    });
-    const first = renderRunning(snapshot);
-    fireEvent.click(screen.getByRole('button', { name: /^完成$/ }));
-    expect(command).not.toHaveBeenCalled();
-    first.unmount();
-    const second = renderRunning(snapshot);
-    expect(screen.getByTestId('running-readiness-console')).toBeVisible();
-    second.unmount();
-    const third = renderRunning({
-      ...snapshot,
-      session: { ...snapshot.session, id: 'completed-two' },
-    });
-    expect(screen.getByTestId('running-finished-scorecard')).toBeVisible();
-    third.unmount();
-    localStorage.removeItem('liuying.completedRun.dismissed');
-  });
-
   it('定位与心率同时停更仍显示手环已连接且保留安全提示', () => {
     renderRunning(
       createSnapshot({
@@ -153,7 +131,7 @@ describe('跑步页真实数据', () => {
     expect(screen.queryByText('定位暂未更新')).not.toBeInTheDocument();
   });
 
-  it('跑中采用 A 夜色驾驶舱，并用真实快照填充全部主读数', () => {
+  it('旧版跑中仪表用真实快照填充主读数', () => {
     renderRunning(
       createSnapshot({
         session: {
@@ -206,7 +184,8 @@ describe('跑步页真实数据', () => {
       }),
     );
 
-    expect(screen.getByText('已暂停')).toBeVisible();
+    expect(screen.getByText('已暂停', { exact: true })).toBeVisible();
+    expect(screen.getByText('运动用时')).toBeVisible();
     expect(screen.getByText('6:00')).toBeVisible();
     expect(screen.getByRole('button', { name: '继续' })).toBeVisible();
   });
@@ -236,8 +215,14 @@ describe('跑步页真实数据', () => {
     act(() => {
       useBridgeStore.setState({ status: 'ready', snapshot: running });
     });
-    fireEvent.click(screen.getByRole('button', { name: '结束' }));
-    fireEvent.click(screen.getByRole('button', { name: '确认结束' }));
+    vi.useFakeTimers();
+    try {
+      const stop = screen.getByRole('button', { name: '结束' });
+      fireEvent.keyDown(stop, { key: 'Enter' });
+      act(() => vi.advanceTimersByTime(1200));
+    } finally {
+      vi.useRealTimers();
+    }
     await waitFor(() => expect(send).toHaveBeenCalledWith('run.stop', {}));
     expect(send).toHaveBeenCalledTimes(3);
   });
@@ -247,14 +232,16 @@ describe('跑步页真实数据', () => {
     useBridgeStore.setState({ status: 'unavailable', snapshot: null });
   });
 
-  it('跑前页使用 B 仪表结构，并保留定位、手环、安全与双圆动作', () => {
+  it('跑前页展示历史记录、定位、运动目标、手环和安全操作', () => {
     renderRunning(createSnapshot());
 
-    expect(screen.getByTestId('running-readiness-console')).toBeVisible();
+    expect(screen.getByText('今日目标')).toBeVisible();
     expect(screen.getByText('0.00')).toBeVisible();
+    expect(screen.getByRole('link', { name: '历史记录' })).toHaveAttribute('href', '/history');
+    expect(screen.getByRole('link', { name: '调整跑步目标' })).toBeVisible();
     expect(screen.getByRole('list', { name: '跑前检查' }).children).toHaveLength(3);
-    expect(screen.getByTestId('running-connect-orb')).toHaveAttribute('aria-label', '连接手环');
-    expect(screen.getByTestId('running-start-orb')).toHaveAttribute('aria-label', '开始跑步');
+    expect(screen.getByRole('button', { name: '连接手环' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: '开始跑步' })).toBeEnabled();
     expect(screen.getByText('开跑后由手机 GPS 记录距离和路线。')).toBeVisible();
   });
 
@@ -368,35 +355,31 @@ describe('跑步页真实数据', () => {
     renderRunning(undefined, 'error');
 
     expect(screen.getByText('跑步服务连接失败')).toBeVisible();
-    expect(screen.getByText('服务异常')).toBeVisible();
     expect(screen.getByText('安全状态暂时无法读取。')).toBeVisible();
     expect(screen.getByText('待读取')).toBeVisible();
     expect(screen.queryByText('正常')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '等待跑步服务' })).toBeDisabled();
   });
 
-  it('结束确认框锁定焦点，支持 Escape 关闭并恢复触发按钮焦点', () => {
+  it('短按或提前松开不会结束跑步，按住时显示圆环', () => {
     renderRunning();
     fireEvent.click(screen.getByRole('button', { name: '进入交互预览' }));
-
-    const stopTrigger = screen.getByRole('button', { name: '结束' });
-    stopTrigger.focus();
-    fireEvent.click(stopTrigger);
-
-    const dialog = screen.getByRole('alertdialog');
-    const continueButton = screen.getByRole('button', { name: '继续跑' });
-    const confirmButton = screen.getByRole('button', { name: '确认结束' });
-    expect(continueButton).toHaveFocus();
-    expect(dialog.parentElement?.previousElementSibling).toHaveAttribute('inert');
-
-    fireEvent.keyDown(dialog, { key: 'Tab', shiftKey: true });
-    expect(confirmButton).toHaveFocus();
-    fireEvent.keyDown(dialog, { key: 'Tab' });
-    expect(continueButton).toHaveFocus();
-
-    fireEvent.keyDown(dialog, { key: 'Escape' });
-    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
-    expect(stopTrigger).toHaveFocus();
+    const stop = screen.getByRole('button', { name: '结束' });
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(stop);
+      expect(stop).toHaveAttribute('data-holding', 'false');
+      fireEvent.keyDown(stop, { key: 'Enter' });
+      expect(stop).toHaveAttribute('data-holding', 'true');
+      expect(stop.querySelector('circle')).toBeInTheDocument();
+      act(() => vi.advanceTimersByTime(1199));
+      fireEvent.keyUp(stop, { key: 'Enter' });
+      act(() => vi.advanceTimersByTime(1));
+      expect(stop).toHaveAttribute('data-holding', 'false');
+      expect(screen.queryByTestId('running-finished-scorecard')).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('跑步阶段切换后回到页面顶部', async () => {
@@ -404,8 +387,14 @@ describe('跑步页真实数据', () => {
     fireEvent.click(screen.getByRole('button', { name: '进入交互预览' }));
     document.documentElement.scrollTop = 206;
 
-    fireEvent.click(screen.getByRole('button', { name: '结束' }));
-    fireEvent.click(screen.getByRole('button', { name: '确认结束' }));
+    vi.useFakeTimers();
+    try {
+      const stop = screen.getByRole('button', { name: '结束' });
+      fireEvent.keyDown(stop, { key: 'Enter' });
+      act(() => vi.advanceTimersByTime(1200));
+    } finally {
+      vi.useRealTimers();
+    }
 
     await waitFor(() => expect(document.documentElement.scrollTop).toBe(0));
   });

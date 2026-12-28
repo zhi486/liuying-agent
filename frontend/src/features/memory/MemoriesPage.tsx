@@ -1,4 +1,13 @@
-import { CaretDown, ClockCounterClockwise, PencilSimple, Trash } from '@phosphor-icons/react';
+import {
+  CaretDown,
+  CaretRight,
+  ClockCounterClockwise,
+  MagnifyingGlass,
+  Note,
+  PencilSimple,
+  Trash,
+  X,
+} from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useBridgeStore } from '../../bridge/bridgeStore';
@@ -27,19 +36,24 @@ export function MemoriesPage() {
     | null
   >(null);
   const [historyId, setHistoryId] = useState<string | null>(null);
+  const [authorizationOpen, setAuthorizationOpen] = useState(false);
   const [documentOpen, setDocumentOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [expandedId, setExpandedId] = useState<string | null | undefined>(undefined);
+  const authorization = useRef<HTMLDivElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const editInput = useRef<HTMLTextAreaElement>(null);
   const editingId = editing?.memory.id;
   const ready = status === 'ready';
   const busy = !ready || memories.pending;
+  const searchTerm = query.trim();
   const filtered =
     memories.page?.items.filter((memory) =>
-      memory.content.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
+      memory.content.toLocaleLowerCase().includes(searchTerm.toLocaleLowerCase()),
     ) ?? [];
   const activeId = expandedId === undefined ? memories.page?.items[0]?.id : expandedId;
+  const historyMemory = memories.page?.items.find((memory) => memory.id === historyId);
 
   useEffect(() => {
     const popup = dialog.current;
@@ -72,6 +86,10 @@ export function MemoriesPage() {
     }
   }, [editingId]);
 
+  useEffect(() => {
+    if (authorizationOpen) authorization.current?.focus();
+  }, [authorizationOpen]);
+
   async function add() {
     if (await memories.change({ kind: 'create', content: draft })) setDraft('');
   }
@@ -87,228 +105,287 @@ export function MemoriesPage() {
 
   return (
     <section className={`standard-page ${styles.page}`}>
-      <p className={styles.scope}>
-        记忆保存在本机。请勿保存密钥、密码等秘密。{' '}
-        <Link className="notices-link" to="/settings/notices" state={{ from: '/memories' }}>
-          用户须知
-        </Link>
-      </p>
-      {!ready && <p role="status">请在手机 App 内管理记忆。</p>}
-      <MemoryAuthorization ready={ready} />
-      <div className={styles.documentAccess}>
-        <button
-          type="button"
-          disabled={busy || !!editing || !!confirmation}
-          aria-expanded={documentOpen}
-          onClick={() => setDocumentOpen((value) => !value)}
-        >
-          查看记忆文档
-        </button>
-      </div>
-      {documentOpen && !memories.pending && !editing && !confirmation && (
-        <MemoryDocumentPanel ready={ready} onClose={() => setDocumentOpen(false)} />
-      )}
-      <form
-        className={styles.composer}
-        onSubmit={(event) => {
-          event.preventDefault();
-          void add();
-        }}
-      >
-        <label htmlFor="memory-draft">新增记忆</label>
-        <textarea
-          id="memory-draft"
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-          maxLength={500}
-          disabled={busy}
-          placeholder="例如：我更喜欢晚上跑步，鼓励语气温柔一些。"
-        />
-        <div className={styles.controls}>
-          <small>{draft.length} / 500</small>
+      <div hidden={!!historyMemory}>
+        <header className={styles.libraryHeader}>
+          <h1>记忆管理</h1>
           <button
-            type="submit"
-            className={styles.primary}
-            disabled={busy || !!editing || !memoryContentSchema.safeParse(draft).success}
+            type="button"
+            aria-expanded={authorizationOpen}
+            aria-controls="memory-authorization"
+            onClick={() => setAuthorizationOpen((open) => !open)}
           >
-            保存记忆
+            管理授权 <CaretRight size={16} aria-hidden="true" />
+          </button>
+        </header>
+        <p className={styles.scope}>
+          记忆保存在本机。请勿保存密钥、密码等秘密。{' '}
+          <Link className="notices-link" to="/settings/notices" state={{ from: '/memories' }}>
+            用户须知
+          </Link>
+        </p>
+        {!ready && <p role="status">请在手机 App 内管理记忆。</p>}
+        <p role="status" className={styles.muted}>
+          {memories.pending ? '正在处理…' : memories.notice}
+        </p>
+        {memories.error && !confirmation && <p role="alert">{memories.error}</p>}
+        {editing && (
+          <form
+            className={styles.composer}
+            onSubmit={(event) => {
+              event.preventDefault();
+              void update();
+            }}
+          >
+            <label htmlFor="memory-edit">修改记忆</label>
+            <textarea
+              id="memory-edit"
+              ref={editInput}
+              value={editing.content}
+              maxLength={500}
+              disabled={busy}
+              onChange={(event) => setEditing({ ...editing, content: event.target.value })}
+            />
+            <div className={styles.controls}>
+              <small>{editing.content.length} / 500</small>
+              <button type="button" disabled={memories.pending} onClick={() => setEditing(null)}>
+                取消编辑
+              </button>
+              <button
+                type="submit"
+                disabled={busy || !memoryContentSchema.safeParse(editing.content).success}
+              >
+                保存修改
+              </button>
+            </div>
+          </form>
+        )}
+        <section aria-labelledby="memory-list-title" aria-busy={memories.loading || undefined}>
+          <div className={styles.searchField}>
+            <MagnifyingGlass size={20} aria-hidden="true" />
+            <input
+              ref={searchInput}
+              type="search"
+              aria-label="搜索当前页"
+              placeholder="搜索当前页"
+              value={query}
+              disabled={busy || !!editing || !!confirmation}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+            {query && (
+              <button
+                type="button"
+                aria-label="清空搜索"
+                disabled={busy || !!editing || !!confirmation}
+                onClick={() => {
+                  setQuery('');
+                  searchInput.current?.focus();
+                }}
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
+            )}
+          </div>
+          <div className={styles.controls}>
+            <h2 id="memory-list-title">
+              {searchTerm
+                ? `搜索结果 · ${filtered.length} 条`
+                : `已保存${memories.page ? ` · ${memories.page.total}` : ''}`}
+            </h2>
+            <button
+              type="button"
+              onClick={memories.refresh}
+              disabled={busy || memories.loading || !!editing}
+            >
+              刷新记忆
+            </button>
+          </div>
+          {memories.loading &&
+            (memories.page ? (
+              <p className="sr-only" role="status">
+                正在读取本机记忆…
+              </p>
+            ) : (
+              <LoadingSkeleton label="正在读取本机记忆…" />
+            ))}
+          {memories.page?.total === 0 && (
+            <p className={styles.empty}>还没有记忆。先写下一件你想让流萤记住的事吧。</p>
+          )}
+          {memories.page && memories.page.total > 0 && filtered.length === 0 && (
+            <p className={styles.empty}>当前页没有匹配的记忆。</p>
+          )}
+          {(searchTerm ? ['搜索结果'] : ['跑步相关', '表达偏好', '其他记忆']).map((group) => {
+            const items = searchTerm
+              ? filtered
+              : filtered.filter((memory) => memoryGroup(memory.content) === group);
+            if (!items.length) return null;
+            return (
+              <section key={group} className={styles.memoryGroup} aria-label={group}>
+                {!searchTerm && (
+                  <h3>
+                    {group}
+                    <span>{items.length} 条</span>
+                  </h3>
+                )}
+                <ul
+                  className={styles.list}
+                  data-search-results={searchTerm ? true : undefined}
+                  data-refreshing={memories.loading || undefined}
+                >
+                  {items.map((memory) => (
+                    <li key={memory.id}>
+                      <button
+                        type="button"
+                        className={styles.recordSummary}
+                        aria-label={'审阅记忆：' + memory.content}
+                        aria-expanded={activeId === memory.id}
+                        aria-controls={'memory-detail-' + memory.id}
+                        disabled={busy || memories.loading || !!editing || !!confirmation}
+                        onClick={() => {
+                          setExpandedId(activeId === memory.id ? null : memory.id);
+                          setHistoryId(null);
+                        }}
+                      >
+                        <Note size={22} className={styles.recordGlyph} aria-hidden="true" />
+                        <span className={styles.recordSummaryCopy}>
+                          <strong>{memory.content}</strong>
+                          <small>
+                            版本 {memory.version} ·{' '}
+                            <time dateTime={new Date(memory.updatedAtMillis).toISOString()}>
+                              {new Date(memory.updatedAtMillis).toLocaleDateString('zh-CN')}
+                            </time>
+                          </small>
+                        </span>
+                        <CaretDown size={16} aria-hidden="true" />
+                      </button>
+                      <div
+                        id={'memory-detail-' + memory.id}
+                        hidden={activeId !== memory.id}
+                        className={styles.recordDetail}
+                      >
+                        <div className={styles.itemActions}>
+                          <button
+                            type="button"
+                            disabled={busy || memories.loading || editing !== null}
+                            onClick={() => setHistoryId(historyId === memory.id ? null : memory.id)}
+                            title="版本历史"
+                            aria-expanded={historyId === memory.id}
+                            aria-label={`版本历史：${memory.content}`}
+                          >
+                            <ClockCounterClockwise size={18} aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy || memories.loading || editing !== null}
+                            onClick={() => setEditing({ memory, content: memory.content })}
+                            title="编辑记忆"
+                            aria-label={`编辑记忆：${memory.content}`}
+                          >
+                            <PencilSimple size={18} aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy || memories.loading || editing !== null}
+                            onClick={() => setConfirmation({ kind: 'delete', memory })}
+                            title="删除记忆"
+                            aria-label={`删除记忆：${memory.content}`}
+                          >
+                            <Trash size={18} aria-hidden="true" />
+                          </button>
+                        </div>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            );
+          })}
+          {memories.page && (memories.page.offset > 0 || memories.page.total > 20) && (
+            <div className={styles.controls}>
+              <button
+                type="button"
+                onClick={memories.previous}
+                disabled={busy || memories.loading || !!editing || memories.page.offset === 0}
+              >
+                上一页
+              </button>
+              <small>第 {Math.floor(memories.page.offset / 20) + 1} 页</small>
+              <button
+                type="button"
+                onClick={memories.next}
+                disabled={
+                  busy ||
+                  memories.loading ||
+                  !!editing ||
+                  memories.page.offset + 20 >= memories.page.total
+                }
+              >
+                下一页
+              </button>
+            </div>
+          )}
+        </section>
+        <div
+          id="memory-authorization"
+          ref={authorization}
+          tabIndex={-1}
+          hidden={!authorizationOpen}
+          className={styles.authorizationTarget}
+        >
+          <MemoryAuthorization ready={ready} />
+        </div>
+        <div className={styles.documentAccess}>
+          <button
+            type="button"
+            disabled={busy || !!editing || !!confirmation}
+            aria-expanded={documentOpen}
+            onClick={() => setDocumentOpen((value) => !value)}
+          >
+            查看记忆文档
           </button>
         </div>
-      </form>
-      <p role="status" className={styles.muted}>
-        {memories.pending ? '正在处理…' : memories.notice}
-      </p>
-      {memories.error && !confirmation && <p role="alert">{memories.error}</p>}
-      {editing && (
+        {documentOpen && !memories.pending && !editing && !confirmation && (
+          <MemoryDocumentPanel ready={ready} onClose={() => setDocumentOpen(false)} />
+        )}
         <form
           className={styles.composer}
           onSubmit={(event) => {
             event.preventDefault();
-            void update();
+            void add();
           }}
         >
-          <label htmlFor="memory-edit">修改记忆</label>
+          <label htmlFor="memory-draft">新增记忆</label>
           <textarea
-            id="memory-edit"
-            ref={editInput}
-            value={editing.content}
+            id="memory-draft"
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
             maxLength={500}
             disabled={busy}
-            onChange={(event) => setEditing({ ...editing, content: event.target.value })}
+            placeholder="例如：我更喜欢晚上跑步，鼓励语气温柔一些。"
           />
           <div className={styles.controls}>
-            <small>{editing.content.length} / 500</small>
-            <button type="button" disabled={memories.pending} onClick={() => setEditing(null)}>
-              取消编辑
-            </button>
+            <small>{draft.length} / 500</small>
             <button
               type="submit"
-              disabled={busy || !memoryContentSchema.safeParse(editing.content).success}
+              className={styles.primary}
+              disabled={busy || !!editing || !memoryContentSchema.safeParse(draft).success}
             >
-              保存修改
+              保存记忆
             </button>
           </div>
         </form>
+      </div>
+      {historyMemory && (
+        <MemoryHistory
+          key={`${historyMemory.id}:${historyMemory.version}`}
+          memory={historyMemory}
+          ready={ready}
+          busy={memories.pending || !!editing || !!confirmation}
+          onClose={() => setHistoryId(null)}
+          onRestore={(revision) =>
+            setConfirmation({ kind: 'restore', memory: historyMemory, revision })
+          }
+        />
       )}
-      <section aria-labelledby="memory-list-title">
-        <div className={styles.controls}>
-          <h2 id="memory-list-title">已保存{memories.page ? ` · ${memories.page.total}` : ''}</h2>
-          <button
-            type="button"
-            onClick={memories.refresh}
-            disabled={busy || memories.loading || !!editing}
-          >
-            刷新记忆
-          </button>
-        </div>
-        {memories.loading && <LoadingSkeleton label="正在读取本机记忆…" />}
-        {memories.page?.total === 0 && (
-          <p className={styles.empty}>还没有记忆。先写下一件你想让流萤记住的事吧。</p>
-        )}
-        <label className={styles.searchLabel}>
-          搜索当前页
-          <input
-            type="search"
-            value={query}
-            disabled={busy || !!editing || !!confirmation}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </label>
-        <p className={styles.groupHint}>关键词辅助分组，仅当前页；不修改记忆原文或授权。</p>
-        {memories.page && memories.page.total > 0 && filtered.length === 0 && (
-          <p className={styles.empty}>当前页没有匹配的记忆。</p>
-        )}
-        {['跑步相关', '表达偏好', '其他记忆'].map((group) => {
-          const items = filtered.filter((memory) => memoryGroup(memory.content) === group);
-          if (!items.length) return null;
-          return (
-            <section key={group} className={styles.memoryGroup} aria-label={group}>
-              <h3>
-                {group}
-                <span>{items.length} 条</span>
-              </h3>
-              <ul className={styles.list}>
-                {items.map((memory) => (
-                  <li key={memory.id}>
-                    <button
-                      type="button"
-                      className={styles.recordSummary}
-                      aria-label={'审阅记忆：' + memory.content}
-                      aria-expanded={activeId === memory.id}
-                      aria-controls={'memory-detail-' + memory.id}
-                      disabled={busy || memories.loading || !!editing || !!confirmation}
-                      onClick={() => {
-                        setExpandedId(activeId === memory.id ? null : memory.id);
-                        setHistoryId(null);
-                      }}
-                    >
-                      <span>{activeId === memory.id ? '正在审阅' : memory.content}</span>
-                      <CaretDown size={16} aria-hidden="true" />
-                    </button>
-                    <div
-                      id={'memory-detail-' + memory.id}
-                      hidden={activeId !== memory.id}
-                      className={styles.recordDetail}
-                    >
-                      <p className={styles.content}>{memory.content}</p>
-                      <small className={styles.muted}>
-                        版本 {memory.version} ·{' '}
-                        {new Date(memory.updatedAtMillis).toLocaleString('zh-CN')}
-                      </small>
-                      <div className={styles.itemActions}>
-                        <button
-                          type="button"
-                          disabled={busy || memories.loading || editing !== null}
-                          onClick={() => setHistoryId(historyId === memory.id ? null : memory.id)}
-                          title="版本历史"
-                          aria-expanded={historyId === memory.id}
-                          aria-label={`版本历史：${memory.content}`}
-                        >
-                          <ClockCounterClockwise size={18} aria-hidden="true" />
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busy || memories.loading || editing !== null}
-                          onClick={() => setEditing({ memory, content: memory.content })}
-                          title="编辑记忆"
-                          aria-label={`编辑记忆：${memory.content}`}
-                        >
-                          <PencilSimple size={18} aria-hidden="true" />
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busy || memories.loading || editing !== null}
-                          onClick={() => setConfirmation({ kind: 'delete', memory })}
-                          title="删除记忆"
-                          aria-label={`删除记忆：${memory.content}`}
-                        >
-                          <Trash size={18} aria-hidden="true" />
-                        </button>
-                      </div>
-                      {historyId === memory.id && (
-                        <MemoryHistory
-                          key={`${memory.id}:${memory.version}`}
-                          memory={memory}
-                          ready={ready}
-                          busy={memories.pending || !!editing || !!confirmation}
-                          onClose={() => setHistoryId(null)}
-                          onRestore={(revision) =>
-                            setConfirmation({ kind: 'restore', memory, revision })
-                          }
-                        />
-                      )}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          );
-        })}
-        {memories.page && (memories.page.offset > 0 || memories.page.total > 20) && (
-          <div className={styles.controls}>
-            <button
-              type="button"
-              onClick={memories.previous}
-              disabled={busy || memories.loading || !!editing || memories.page.offset === 0}
-            >
-              上一页
-            </button>
-            <small>第 {Math.floor(memories.page.offset / 20) + 1} 页</small>
-            <button
-              type="button"
-              onClick={memories.next}
-              disabled={
-                busy ||
-                memories.loading ||
-                !!editing ||
-                memories.page.offset + 20 >= memories.page.total
-              }
-            >
-              下一页
-            </button>
-          </div>
-        )}
-      </section>
       <dialog
         ref={dialog}
         className={

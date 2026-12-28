@@ -266,7 +266,7 @@ for (const theme of ['morning', 'night']) {
     await expect(page.getByText(/正在停止生成/)).toHaveCount(0);
     await page.screenshot({ path: `build/control-confirmed-${theme}.png` });
     const newChat = await page.getByRole('button', { name: '开始新对话' }).boundingBox();
-    const runLink = await page.getByRole('link', { name: '切换到跑步' }).boundingBox();
+    const runLink = await page.getByRole('link', { name: '流萤，切换到跑步' }).boundingBox();
     expect(newChat && runLink).toBeTruthy();
     const currentHeader = (await header.boundingBox())!;
     expect(runLink!.y - currentHeader.y).toBeGreaterThanOrEqual(5);
@@ -284,12 +284,12 @@ for (const theme of ['morning', 'night']) {
       'border-top-width',
       '0px',
     );
-    await page.getByRole('link', { name: '切换到跑步' }).click();
+    await page.getByRole('link', { name: '流萤，切换到跑步' }).click();
     const back = page.getByRole('link', { name: '返回聊天', exact: true });
     await expect(back).toBeVisible();
     await expect(back).toHaveText('');
     expect(await back.evaluate((element) => getComputedStyle(element).borderRadius)).toBe('50%');
-    await expect(page.locator('.app-shell-run')).toHaveCSS('background-color', 'rgb(23, 23, 31)');
+    await expect(page.getByLabel('跑前里程 0.00 公里')).toBeVisible();
     await page.screenshot({ path: `build/run-fullbleed-${theme}.png` });
     await back.click();
     await expect(input).toBeInViewport();
@@ -297,12 +297,12 @@ for (const theme of ['morning', 'night']) {
     await page.getByRole('button', { name: '设置与管理', exact: true }).click();
     const settingsMenu = page.getByRole('button', { name: '展开设置入口', exact: true });
     await expect(settingsMenu).toHaveAttribute('aria-expanded', 'false');
-    await expect(page.getByRole('link', { name: 'MCP 插件', exact: true })).toBeHidden();
+    await expect(page.getByRole('link', { name: '插件', exact: true })).toBeHidden();
     await settingsMenu.click();
     await expect(page).toHaveURL(/#\/agent$/);
     await expect(page.getByRole('link', { name: '设置', exact: true })).toBeVisible();
     await expect(page.getByRole('link', { name: '运动与语音设置', exact: true })).toHaveCount(0);
-    for (const name of ['账单与用量', '聊天授权', 'MCP 插件', '长期记忆', '用户须知']) {
+    for (const name of ['账单与用量', '聊天授权', '插件', '长期记忆', '用户须知']) {
       await expect(page.getByRole('link', { name, exact: true })).toBeVisible();
     }
     await page.screenshot({ path: `build/management-settings-${theme}.png` });
@@ -312,18 +312,25 @@ for (const theme of ['morning', 'night']) {
       'aria-expanded',
       'true',
     );
-    await expect(page.getByRole('link', { name: 'MCP 插件', exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: '插件', exact: true })).toBeVisible();
     await page.getByRole('button', { name: '展开设置入口', exact: true }).click();
-    await expect(page.getByRole('link', { name: 'MCP 插件', exact: true })).toBeHidden();
+    await expect(page.getByRole('link', { name: '插件', exact: true })).toBeHidden();
     await page.getByRole('link', { name: '设置', exact: true }).click();
     await expect(page.getByRole('switch', { name: '运动健康', exact: true })).toBeChecked();
     await expect(page.getByRole('switch', { name: '流萤资料', exact: true })).toBeChecked();
-    await expect(
-      page.getByRole('switch', { name: '流萤资料', exact: true }).locator('+ .choice-visual'),
-    ).toHaveCSS(
-      'background-color',
-      theme === 'morning' ? 'rgb(23, 108, 83)' : 'rgb(139, 214, 186)',
-    );
+    const track = page
+      .getByRole('switch', { name: '流萤资料', exact: true })
+      .locator('+ .choice-visual');
+    await expect(track).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+    const fill = await track.evaluate((el) => {
+      const layer = getComputedStyle(el, '::before');
+      return [layer.content, layer.backgroundImage, layer.opacity];
+    });
+    expect(fill).toEqual([
+      '""',
+      'linear-gradient(90deg, rgb(51, 193, 142) 0%, rgb(151, 207, 111) 56%, rgb(233, 201, 83) 100%)',
+      '0.7',
+    ]);
     await page.getByRole('switch', { name: '运动健康', exact: true }).uncheck();
     await expect(page.getByRole('switch', { name: '运动健康', exact: true })).not.toBeChecked();
     await page.screenshot({ path: `build/knowledge-settings-${theme}.png` });

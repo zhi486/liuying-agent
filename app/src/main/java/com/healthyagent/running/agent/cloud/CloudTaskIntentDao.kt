@@ -1,6 +1,7 @@
 package com.healthyagent.running.agent.cloud
 
 import androidx.room.Dao
+import androidx.room.Embedded
 import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.Transaction
@@ -12,6 +13,28 @@ import kotlinx.serialization.json.*
 
 @Dao
 abstract class CloudTaskIntentDao {
+    class HistoryRow(
+        @Embedded val intent: CloudTaskIntent,
+        val status: String?,
+        val resultJson: String?,
+        @Embedded val tracked: MemoryContextDependencies?,
+        val toolBound: Boolean,
+    )
+
+    // 保留无回执和无依赖的旧回合，仍由服务按原顺序核验在途任务和引用。
+    @Query("""
+        SELECT i.*, r.status, r.resultJson, d.*, b.requestId IS NOT NULL AS toolBound
+        FROM agent_cloud_intents i
+        LEFT JOIN agent_cloud_receipts r ON r.clientRequestId = i.clientRequestId
+        LEFT JOIN agent_memory_context_dependencies d ON d.requestId = i.clientRequestId
+        LEFT JOIN agent_memory_tool_bindings b ON b.requestId = i.clientRequestId
+        WHERE i.origin = :origin AND i.ownerId = :ownerId AND i.deviceId = :deviceId
+          AND i.credentialRef = :credentialRef AND i.conversationId = :conversationId
+        ORDER BY i.consentedAtMillis DESC, i.clientRequestId DESC LIMIT :limit OFFSET :offset
+    """)
+    abstract suspend fun historyRows(origin: String, ownerId: String, deviceId: String, credentialRef: String,
+        conversationId: String, offset: Int, limit: Int): List<HistoryRow>
+
     @Query("SELECT EXISTS(SELECT 1 FROM agent_conversation_cleanup WHERE requestId = :requestId)")
     protected abstract suspend fun deletedRequest(requestId: String): Boolean
 

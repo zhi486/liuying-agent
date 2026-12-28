@@ -64,4 +64,21 @@ class CloudChatConsentTest {
         }
         assertNull(CloudChatConsent({ error("读取失败") }, {}).generation(identity))
     }
+    @Test fun 摘要授权默认关闭且不能用聊天令牌开启() {
+        var stored: String? = null
+        val consent = CloudChatConsent({ stored }, { stored = it }, "conversation-summary")
+        val chatToken = CloudChatConsent.context(identity)
+        val summaryToken = consent.identityToken(identity)
+        assertFalse(consent.enabled(identity))
+        assertNotEquals(chatToken, summaryToken)
+        assertTrue(runCatching { consent.set(identity, chatToken, true) }.isFailure)
+        consent.set(identity, summaryToken, true)
+        val restored = CloudChatConsent({ stored }, { stored = it }, "conversation-summary")
+        val generation = requireNotNull(restored.generation(identity))
+        assertFalse(restored.enabled(identity.copy(credentialRef = "other")))
+        restored.set(identity, summaryToken, false)
+        assertNull(restored.generation(identity))
+        restored.set(identity, summaryToken, true)
+        assertNotEquals(generation, restored.generation(identity))
+    }
 }

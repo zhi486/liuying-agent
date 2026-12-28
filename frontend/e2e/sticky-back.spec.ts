@@ -55,7 +55,7 @@ for (const theme of ['morning', 'night']) {
         { ready, settings, theme },
       );
       await page.goto('/#/settings');
-      await page.getByRole('link', { name: 'MCP 插件', exact: true }).click();
+      await page.getByRole('link', { name: '插件', exact: true }).click();
       await expect(page.getByRole('button', { name: '管理此服务' })).toBeVisible();
       await page.evaluate(async () => {
         document.documentElement.style.fontSize = '20px';
@@ -63,7 +63,7 @@ for (const theme of ['morning', 'night']) {
         window.scrollTo(0, 0);
       });
       const back = page.getByRole('link', { name: '返回设置', exact: true });
-      const heading = page.getByRole('heading', { level: 1, name: 'MCP 插件', exact: true });
+      const heading = page.getByRole('heading', { level: 1, name: '插件', exact: true });
       const initial = await back.boundingBox();
       expect(initial).not.toBeNull();
       expect(initial!.width).toBeGreaterThanOrEqual(44);

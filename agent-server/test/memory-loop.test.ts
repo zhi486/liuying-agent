@@ -15,6 +15,111 @@ const upsert = (id = 'save_1', target: { id: string; version: number } | null = 
   ({ id, name: 'memory.upsert', args: { category: 'preference', evidence: task.prompt, target } });
 const search = (): MemoryToolCall => ({ id: 'search_1', name: 'memory.search', args: { query: '夜跑' } });
 const tools = (...calls: unknown[]) => ({ kind: 'tools', calls });
+test('跨轮检索汇总已确认的不同记忆，末次空结果不覆盖前面命中', async () => {
+  const one = { ...item, content: '我偏爱木刻' };
+  const two = { ...item, id: '22222222-2222-4222-8222-222222222222', content: '我收藏邮票' };
+  const search = (id: string) => ({id, name:'memory.search', args:{query:id}});
+  const h = harness([tools(search('a'),search('b')),tools(search('c'),search('d')),final]);
+  await runAgent({...task, prompt:'回忆我的两种爱好'}, {...h, memory:{ async execute(call) {
+    return {status:'found',items:call.id === 'd' ? [] : [call.id === 'c' ? two : one]};
+  }}});
+  const summary = JSON.stringify({retrieved_memories_v1:[one.content,two.content]});
+  assert.ok(!JSON.stringify(h.requests[1]!.messages).includes('retrieved_memories_v1'));
+  assert.ok(h.requests[2]!.messages.some(row => row.role === 'user' && row.text === summary));
+  assert.ok(!h.requests[2]!.instructions.includes(one.content));
+});
+test('第二轮纯检索超出剩余次数时保留已命中资料并完成回答', async () => {
+  const search = (id: string) => ({id, name:'memory.search',args:{query:id}});
+  const h = harness([tools(...['a','b','c','d','e'].map(search)),tools(search('f'),search('g')),final]);
+  const queries:string[] = [];
+  const result = await runAgent(task, { ...h, memory:{async execute(call){
+    queries.push(call.id);
+    return {status:'found',items:call.id === 'b' ? [item] : []};
+  }}});
+  assert.equal(result.status,'completed');
+  assert.deepEqual(queries,['a','b','c','d','e','f']);
+  assert.ok(JSON.stringify(h.requests[2]!.messages).includes(item.content));
+  assert.ok(h.requests[2]!.instructions.includes('本轮直接回答'));
+  assert.equal(h.requests[0]!.answerOnly, undefined);
+  assert.equal(h.requests[1]!.answerOnly, undefined);
+  assert.equal(h.requests[2]!.answerOnly, true);
+});
+test('第一轮已查五次时给下一轮保留一次额度', async () => {
+  const lookup = (query: string) => ({ id: 'q' + query, name: 'memory.search', args: {query} });
+  const h = harness([tools(...['one','two','three','four','five'].map(lookup)), tools(lookup('six')), final]);
+  let count = 0;
+  const result = await runAgent({ ...task, prompt:'我的偏好是什么？' }, { ...h, memory:{
+    async execute(){ count++; return {status:'found',items:[]}; },
+  } });
+  assert.equal(result.status,'completed');
+  assert.equal(count,6);
+});
+test('跨主题改写漏掉原词时保留原问句线索，不覆盖同义词检索', async () => {
+  const h = harness([tools({ id: 'a', name: 'memory.search', args: {query:'交通方式'} },
+    { id: 'b', name: 'memory.search', args: {query:'阅读'} }), final]);
+  const queries:string[] = [];
+  const result = await runAgent({ ...task, prompt:'我上班坐哪条线？每月阅读目标是多少？喜欢什么类型的书？' }, { ...h,
+    memory: { async execute(call) {
+      assert.ok(call.name === 'memory.search');
+      queries.push(call.args.query);
+      return { status:'found', items:[] };
+    } },
+  });
+  assert.equal(result.status,'completed');
+  assert.deepEqual(queries,['交通方式','阅读','上班']);
+  assert.ok(h.requests[1]!.instructions.includes('全部未命中'));
+});
+test('任意个人主题可兜底，普通问题与明确不要查询时不补查', async () => {
+  for (const [prompt, expected] of [['我的收藏主题是什么？','收藏主题'],['收藏是什么？',''],['不要查记忆，我的收藏主题是什么？','']]) {
+    const h = harness([final, final]);
+    const queries:string[] = [];
+    await runAgent({ ...task, prompt:prompt! }, { ...h, memory:{async execute(call){
+      assert.ok(call.name === 'memory.search');
+      queries.push(call.args.query);
+      return {status:'found',items:[]};
+    }}});
+    assert.deepEqual(queries, expected ? [expected] : []);
+  }
+});
+test('直接问职业时即使模型漏查或用整句查询，也按主题查出较早保存的职业', async () => {
+  const prompt = '我的职业是什么？';
+  for (const first of [final, tools({ id: 'wrong', name: 'memory.search', args: { query: prompt } })]) {
+    const h = harness([first, final]);
+    const records = ['我喜欢夜跑', '我的专业是数学', '我的职业是教师'].map((content, i) =>
+      ({ ...item, id: String(i + 1) + item.id.slice(1), content }));
+    const result = await runAgent({ ...task, prompt }, { ...h, memory: {
+      factsAllowed: false,
+      async execute(call) {
+        assert.ok(call.name === 'memory.search');
+        return { status: 'found', items: records.filter(row => row.content.includes(call.args.query)) };
+      },
+    } });
+    assert.equal(result.status, 'completed');
+    assert.equal(h.requests.length, 2);
+    assert.deepEqual(h.requests[1]!.messages.filter(row => row.role === 'tool').map(row => row.data),
+      [{ status: 'found', items: [records[2]] }]);
+  }
+  const h = harness();
+  await runAgent({ ...task, prompt }, h);
+  assert.equal(h.requests.length, 1);
+});
+test('新会话多主题查询保留各次命中的独立记忆', async () => {
+  const records = [item, { ...item, id: '22222222-2222-4222-8222-222222222222', content: '我喜欢散步' },
+    { ...item, id: '33333333-3333-4333-8333-333333333333', content: '我的职业是教师' }];
+  const h = harness([tools(...['喜欢', '职业'].map((query, i) =>
+    ({ id: 'lookup_' + i, name: 'memory.search', args: { query } }))), final]);
+  const result = await runAgent({ ...task, prompt: '我的爱好和职业是什么' }, { ...h,
+    memory: { async execute(call) {
+      assert.ok(call.name === 'memory.search');
+      return { status: 'found', items: records.filter(row => row.content.includes(call.args.query)) };
+    } },
+  });
+  assert.equal(result.status, 'completed');
+  const messages = h.requests[1]!.messages.filter(row => row.role === 'tool');
+  assert.deepEqual(messages.map(row => row.data), [
+    { status: 'found', items: records.slice(0, 2) }, { status: 'found', items: records.slice(2) },
+  ]);
+});
 const saved = () => ({ status: 'saved', memory: item, replayed: false });
 
 test('事实范围必须使用显式新版声明，旧版不能夹带扩权字段', () => {

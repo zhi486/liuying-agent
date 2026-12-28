@@ -113,3 +113,31 @@ it('断开后忽略迟到回执，重新连接重新读取而不重试授权', a
   await waitFor(() => expect(screen.getByRole('switch', { name: '持续聊天授权' })).toBeDisabled());
   expect(send.mock.calls.filter(([name]) => name === 'cloud.chatConsent')).toHaveLength(1);
 });
+
+it('摘要开关使用独立同意和身份令牌，关闭无需再次勾选', async () => {
+  const summaryConsentContext = 'b'.repeat(64);
+  const listing = { ...current, summaryConsentContext, summaryAuthorized: false };
+  send.mockImplementation(async (name: string, body: { enabled?: boolean }) =>
+    accepted(name === 'cloud.list' ? listing : { ...listing, summaryAuthorized: body.enabled }),
+  );
+  render(
+    <MemoryRouter>
+      <AgentChatConsentPage />
+    </MemoryRouter>,
+  );
+  const summary = await screen.findByRole('switch', { name: '长对话摘要' });
+  expect(summary).toBeDisabled();
+  fireEvent.click(
+    screen.getByRole('checkbox', { name: '我同意上述范围，普通文字消息无需每次确认' }),
+  );
+  expect(summary).toBeDisabled();
+  fireEvent.click(screen.getByRole('checkbox', { name: '我同意发送上述历史问答以生成摘要' }));
+  fireEvent.click(summary);
+  await screen.findByText('摘要授权已开启');
+  fireEvent.click(summary);
+  await screen.findByText('摘要授权未开启');
+  expect(send.mock.calls.slice(1)).toEqual([
+    ['cloud.summaryConsent', { identityToken: summaryConsentContext, enabled: true }],
+    ['cloud.summaryConsent', { identityToken: summaryConsentContext, enabled: false }],
+  ]);
+});

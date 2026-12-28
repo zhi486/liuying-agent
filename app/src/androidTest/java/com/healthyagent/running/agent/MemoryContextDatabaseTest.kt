@@ -147,13 +147,16 @@ class MemoryContextDatabaseTest {
         assertEquals(0, networkCalls)
     }
 
-    @Test fun 更早页面存在未确认任务仍阻止继续提交() = runBlocking {
-        seed()
+    @Test fun 更早页面的未确认任务保留但不进入新问题且不重发() = runBlocking {
+        val unknown = seed()
         clock++
         repeat(51) { completeFailed(seed()) }
-        assertTrue(service.handle("cloud.prepare", buildJsonObject {
-            put("prompt", "继续聊聊"); put("memoryRefs", JsonArray(emptyList())); put("conversationId", conversation)
-        }) is CommandOutcome.Rejected)
+        val next = preview()
+        assertEquals("继续聊聊", next.getValue("prompt").jsonPrimitive.content)
+        assertTrue(messages(next).isEmpty())
+        val dao = database.cloudIntentDao()
+        assertTrue(dao.find(identity, unknown.clientRequestId)?.submissionAttempted == true)
+        assertNull(dao.receipt(identity, unknown.clientRequestId))
         assertEquals(0, networkCalls)
     }
 

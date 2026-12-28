@@ -80,6 +80,10 @@ export const appSnapshotSchema: z.ZodType<AppSnapshot> = z
         startedAt: timestampSchema.nullable(),
         targetPaceSecPerKm: nullableNonNegativeNumber,
         targetDistanceMeters: nullableNonNegativeNumber,
+        routePreview: z
+          .array(z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) }).strict())
+          .max(96)
+          .optional(),
       })
       .strict(),
     metrics: z

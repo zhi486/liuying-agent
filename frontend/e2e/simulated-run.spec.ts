@@ -23,6 +23,33 @@ for (const theme of ['morning', 'night']) {
         .getByRole('button', { name: kind, exact: true })
         .click();
       const trigger = page.getByRole('button', { name: `查看跑步${kind}区间详情` });
+      for (const width of [320, 393]) {
+        for (const size of [16, 20]) {
+          await page.setViewportSize({ width, height: 800 });
+          await page.evaluate((size) => {
+            document.documentElement.style.fontSize = `${size}px`;
+          }, size);
+          await trigger.click();
+          const sheet = page.getByRole('dialog');
+          await expect(sheet.getByRole('heading').first()).toBeInViewport();
+          expect(
+            await sheet.evaluate((element) => element.scrollWidth <= element.clientWidth),
+          ).toBe(true);
+          expect(
+            await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+          ).toBe(true);
+          const close = sheet.getByRole('button', { name: '关闭详情' });
+          await expect(close).toHaveCSS('width', '44px');
+          await expect(close).toHaveCSS('height', '44px');
+          await close.scrollIntoViewIfNeeded();
+          await expect(close).toBeInViewport();
+          await page.screenshot({
+            path: `build/simulated-matrix-${kind}-${theme}-${width}-${size}.png`,
+          });
+          await close.click();
+          await expect(trigger).toBeFocused();
+        }
+      }
       await trigger.click();
       const dialog = page.getByRole('dialog');
       await expect(dialog.getByText(/模拟数据/)).toBeVisible();
@@ -54,16 +81,18 @@ for (const theme of ['morning', 'night']) {
   });
 }
 
-test('两种曲线支持真实触摸拖动、边缘夹取、缺失值与取消手势', async ({ browser }) => {
+test('两种曲线支持真实触摸拖动、边缘夹取、缺失值与取消手势', async ({ browser, baseURL }) => {
   const context = await browser.newContext({
+    baseURL,
     viewport: { width: 393, height: 800 },
     hasTouch: true,
+    baseURL,
   });
   const page = await context.newPage();
   await page.route('**/*', (route) =>
     new URL(route.request().url()).hostname === '127.0.0.1' ? route.continue() : route.abort(),
   );
-  await page.goto('http://127.0.0.1:4174/#/history/demo');
+  await page.goto('/#/history/demo');
   const cdp = await context.newCDPSession(page);
   for (const kind of ['配速', '心率']) {
     await page

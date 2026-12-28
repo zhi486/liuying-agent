@@ -116,6 +116,8 @@ test('新会话偏好追问实际请求带有先检索约定和短主题词用�
   assert.match(definition.function.description, /按原文子串匹配/);
   assert.match(definition.function.description, /短主题词/);
   assert.match(definition.function.description, /不要把整句问题/);
+  assert.match(definition.function.description, /顿号并列/);
+  assert.match(instructions, /不同记忆的更新时间不表示互相覆盖/);
   assert.deepEqual(request.messages.filter((message: { role: string }) => message.role === 'user'), [{ role: 'user', content: prompt }]);
   assert.ok(!JSON.stringify(request).includes('周三'));
   assert.equal(request.tools.length, 2);

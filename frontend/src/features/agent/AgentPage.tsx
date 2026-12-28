@@ -3,6 +3,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -11,18 +12,22 @@ import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowUp,
+  PlusSquare,
   ArrowDown,
   Archive,
   CaretRight,
   CaretDown,
+  ChatCircle,
   MapPin,
   PencilSimple,
   Plus,
+  PersonSimpleRun,
+  PuzzlePiece,
+  Stack,
   Trash,
   X,
   MagnifyingGlass,
   DotsThree,
-  Sparkle,
 } from '@phosphor-icons/react';
 import { useBridgeStore } from '../../bridge/bridgeStore';
 import type { SelectedMemoryRef } from '../../bridge/cloudAgent';
@@ -31,24 +36,26 @@ import { selectedRunIdSchema } from '../../bridge/cloudAgent';
 import { AgentCloudPanel } from './AgentCloudPanel';
 import { AgentMemoryPreview } from './AgentMemoryPreview';
 import { AgentMcpPicker } from './AgentMcpPicker';
-import { AppNavigation } from '../../app/AppNavigation';
+import { useHistoryRecords } from '../history/useHistoryRecords';
 import { AgentVoiceInput } from './AgentVoiceInput';
 import { useAgentTasks } from './useAgentTasks';
 import { useCloudAgent } from './useCloudAgent';
+import { matchSkill } from '../skills/skills';
+import skillStyles from '../skills/Skills.module.css';
 import { useChatDrawer } from './useChatDrawer';
 import styles from './AgentPage.module.css';
+import { useAttachment } from './AttachmentPicker';
 import { BackButton } from '../../design-system/BackControl';
 import { MenuGlyph } from '../../design-system/MenuGlyph';
 import { AgentWelcome } from './AgentWelcome';
 import { useNewConversationReveal } from './useNewConversationReveal';
 
 function conversationPeriod(updatedAtMillis: number) {
-  return Date.now() - updatedAtMillis < 30 * 24 * 60 * 60 * 1000
-    ? '30 天内'
-    : new Date(updatedAtMillis).toLocaleDateString('zh-CN', {
-        year: 'numeric',
-        month: 'long',
-      });
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  if (updatedAtMillis >= today.getTime()) return '今天';
+  today.setDate(today.getDate() - 1);
+  return updatedAtMillis >= today.getTime() ? '昨天' : '更早';
 }
 
 function conversationUpdatedLabel(updatedAtMillis: number) {
@@ -107,6 +114,7 @@ function ConversationListRow({
         disabled={openDisabled}
         onClick={onOpen}
       >
+        <ChatCircle className={styles.conversationIcon} size={18} aria-hidden="true" />
         <span className={styles.conversationTopC}>
           <strong>{title}</strong>
           {updatedAtMillis ? (
@@ -188,6 +196,7 @@ export function AgentPage() {
       ? '请根据本次跑步摘要帮我复盘，说明数据能支持的结论和不足，不做医学诊断。'
       : '',
   );
+  const [trainingOpen, setTrainingOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [managementOpen, setManagementOpen] = useState(false);
   const [managementSettingsOpen, setManagementSettingsOpen] = useState(false);
@@ -214,6 +223,11 @@ export function AgentPage() {
   const [conversationSearch, setConversationSearch] = useState('');
   const drawerGesture = useChatDrawer(accountOpen, setAccountOpen);
   const [toolsOpen, setToolsOpen] = useState(false);
+  const [readingConversation, setReadingConversation] = useState(false);
+  const [toolsExpanded, setToolsExpanded] = useState(false);
+  const toolsCloseButton = useRef<HTMLButtonElement>(null);
+  const toolsDragStart = useRef<number | null>(null);
+  const toolsDragHandled = useRef(false);
   const [savedLocally, setSavedLocally] = useState(false);
   const sidebarTrigger = useRef<HTMLButtonElement>(null);
   const menuAnchor = useRef<HTMLSpanElement>(null);
@@ -244,7 +258,18 @@ export function AgentPage() {
   const selectMemories = useCallback((refs: SelectedMemoryRef[]) => {
     setMemoryRefs((old) => (JSON.stringify(old) === JSON.stringify(refs) ? old : refs));
   }, []);
-  const cloud = useCloudAgent(bridgeStatus, draft, memoryRefs, knowledge, runId, mcpServices);
+  const skill = useMemo(() => matchSkill(draft), [draft]);
+  const [skipSkill, setSkipSkill] = useState(false);
+  useEffect(() => setSkipSkill(false), [skill?.name]);
+  const cloud = useCloudAgent(
+    bridgeStatus,
+    draft,
+    memoryRefs,
+    knowledge,
+    runId,
+    mcpServices,
+    skipSkill ? undefined : skill?.name,
+  );
   const pluginScope = JSON.stringify([
     bridgeStatus,
     cloud.listing?.origin,
@@ -263,22 +288,60 @@ export function AgentPage() {
     }
   }, [cloud.listing, cloud.prepared]);
   const [voiceBusy, setVoiceBusy] = useState(false);
-  const actionLocked = tasks.pending || cloud.working || !!cloud.prepared;
+  const attachment = useAttachment(
+    cloud.listing?.conversationId,
+    () => setToolsOpen(false),
+    () => {
+      followLatest.current = true;
+      setDraft('');
+      void cloud.refresh();
+    },
+  );
+  const actionLocked = attachment.busy || tasks.pending || cloud.working || !!cloud.prepared;
   const composerLocked = actionLocked || voiceBusy;
   const readOnly = cloud.readOnly;
   useLayoutEffect(() => {
     const textarea = textareaRef.current;
-    if (!textarea || textarea.scrollHeight <= 0) return;
+    if (!textarea) return;
 
-    textarea.style.height = 'auto';
-    const maxHeight = Number.parseFloat(window.getComputedStyle(textarea).maxHeight);
-    const nextHeight = Number.isFinite(maxHeight)
-      ? Math.min(textarea.scrollHeight, maxHeight)
-      : textarea.scrollHeight;
-    textarea.style.height = `${nextHeight}px`;
-    textarea.style.overflowY =
-      Number.isFinite(maxHeight) && textarea.scrollHeight > maxHeight ? 'auto' : 'hidden';
-  }, [draft, readOnly]);
+    const resizeDraft = () => {
+      const scrollTop = textarea.dataset.multiline ? textarea.scrollTop : 0;
+      delete textarea.dataset.multiline;
+      textarea.style.height = 'auto';
+      textarea.style.overflowY = 'hidden';
+      const compactStyle = window.getComputedStyle(textarea);
+      const singleLineHeight =
+        Number.parseFloat(compactStyle.lineHeight) +
+        Number.parseFloat(compactStyle.paddingTop) +
+        Number.parseFloat(compactStyle.paddingBottom);
+      if (draft && textarea.scrollHeight > Math.max(singleLineHeight, textarea.clientHeight) + 1) {
+        textarea.dataset.multiline = 'true';
+      }
+      const maxHeight = Number.parseFloat(window.getComputedStyle(textarea).maxHeight);
+      const contentHeight = textarea.scrollHeight;
+      textarea.style.height = `${Number.isFinite(maxHeight) ? Math.min(contentHeight, maxHeight) : contentHeight}px`;
+      if (Number.isFinite(maxHeight) && contentHeight > maxHeight) {
+        textarea.style.overflowY = 'auto';
+        textarea.scrollTop = textarea.selectionEnd === draft.length ? contentHeight : scrollTop;
+      } else {
+        textarea.scrollTop = 0;
+      }
+    };
+    // 单行连续输入只在绘制前检查一次折行，显式换行和多行回缩立即处理。
+    let frame: number | undefined;
+    if (!draft || draft.includes('\n') || textarea.dataset.multiline || !textarea.style.height) {
+      resizeDraft();
+    } else {
+      frame = requestAnimationFrame(() => {
+        if (textarea.scrollHeight > textarea.clientHeight + 1) resizeDraft();
+      });
+    }
+    window.addEventListener('resize', resizeDraft);
+    return () => {
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      window.removeEventListener('resize', resizeDraft);
+    };
+  }, [draft, readOnly, runId, voiceBusy, attachment.file]);
   const agentConfigured = Boolean(cloud.listing?.configured);
   const continuousAuthorization =
     agentConfigured &&
@@ -331,6 +394,10 @@ export function AgentPage() {
 
   function sendOnline() {
     if (!ready || composerLocked || !cloud.listing?.configured || !draft.trim()) return;
+    if (attachment.file) {
+      attachment.confirm();
+      return;
+    }
     void cloud.prepare().then((sent) => {
       if (sent) {
         followLatest.current = true;
@@ -399,7 +466,9 @@ export function AgentPage() {
         (id === null && cloud.listing?.legacyArchived)) === true;
     const sourceScroll = sidebarScroll.current?.scrollTop ?? 0;
     drafts.current.set(cloud.listing?.conversationId ?? 'legacy', draft);
-    if (await cloud.changeConversation(id)) {
+    if (id !== undefined) setReadingConversation(true);
+    const changed = await cloud.changeConversation(id).finally(() => setReadingConversation(false));
+    if (changed) {
       setDraft(id === undefined ? '' : (drafts.current.get(id ?? 'legacy') ?? ''));
       setMemoryRefs([]);
       setRunId(undefined);
@@ -521,7 +590,7 @@ export function AgentPage() {
           'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary',
         ) ?? [],
       );
-    focusableElements()[0]?.focus({ preventScroll: true });
+    toolsCloseButton.current?.focus({ preventScroll: true });
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
@@ -630,6 +699,11 @@ export function AgentPage() {
           className={styles.sidebarScroll}
           data-confirming={deleteConfirm || undefined}
         >
+          {operation && cloud.error && (
+            <p role="alert" className={styles.lifecycleMessage}>
+              {cloud.error}
+            </p>
+          )}
           {cloud.lifecycleError && (
             <p role="alert" className={styles.lifecycleMessage}>
               {cloud.lifecycleError}
@@ -889,7 +963,7 @@ export function AgentPage() {
                     {[
                       ['/settings/usage', '账单与用量'],
                       ['/settings/chat', '聊天授权'],
-                      ['/settings/plugins', 'MCP 插件'],
+                      ['/settings/plugins', '插件'],
                       ['/memories', '长期记忆'],
                       ['/settings/notices', '用户须知'],
                     ].map(([to, label]) => (
@@ -910,19 +984,12 @@ export function AgentPage() {
             </>
           ) : (
             <>
-              <button
-                type="button"
-                className={styles.sidebarAction}
-                data-suppress-ripple="true"
-                disabled={!cloud.listing?.configured || composerLocked}
-                onClick={(event) =>
-                  void revealNewConversation(event.currentTarget, () => switchConversation())
-                }
-              >
-                <Plus size={19} aria-hidden="true" /> 新建对话
-              </button>
-              <h2 className={styles.sidebarSectionTitle}>
-                {conversationSearch.trim() ? '搜索结果' : '最近对话'}
+              <h2 className={styles.sidebarSectionTitle} aria-live="polite">
+                {readingConversation
+                  ? '正在读取对话…'
+                  : conversationSearch.trim()
+                    ? '搜索结果'
+                    : '最近对话'}
               </h2>
               {visibleConversations?.length ? (
                 <ul className={styles.sidebarChats}>
@@ -1028,7 +1095,9 @@ export function AgentPage() {
                   </button>
                 </form>
               )}
-              <h2 className={styles.sidebarSectionTitle}>最近保存</h2>
+              <h2 className={styles.sidebarSectionTitle} aria-live="polite">
+                最近保存
+              </h2>
               <section className={styles.recent} aria-labelledby="recent-tasks">
                 <h2 id="recent-tasks" className="sr-only">
                   本机任务
@@ -1140,6 +1209,19 @@ export function AgentPage() {
             </>
           )}
         </div>
+        {!operation && !managementOpen && (
+          <button
+            type="button"
+            className={styles.sidebarAction}
+            data-suppress-ripple="true"
+            disabled={!cloud.listing?.configured || composerLocked}
+            onClick={(event) =>
+              void revealNewConversation(event.currentTarget, () => switchConversation())
+            }
+          >
+            <Plus size={19} aria-hidden="true" /> 新建对话
+          </button>
+        )}
         {!operation && managementOpen ? (
           <div className={styles.sidebarReturn}>
             <BackButton
@@ -1162,9 +1244,6 @@ export function AgentPage() {
                 setManagementOpen((current) => !current);
               }}
             >
-              <span className={styles.profileMark} aria-hidden="true">
-                <Sparkle size={20} />
-              </span>
               <span>设置与管理</span>
               <DotsThree size={24} aria-hidden="true" />
             </button>
@@ -1174,15 +1253,16 @@ export function AgentPage() {
     </div>
   );
 
+  const loadingConversation = ready && !cloud.listing && !cloud.error;
+
   return (
     <section className={styles.page} aria-labelledby="agent-title" {...drawerGesture}>
       {sidebar && createPortal(sidebar, document.body)}
       <div className={styles.chatHeader}>
         <span ref={menuAnchor} className={styles.menuAnchor} aria-hidden="true" />
-        <div className={styles.chatHeaderIdentity}>
-          <span className={styles.chatTitle}>流萤</span>
-          <span className={styles.chatSubtitle}>跑步与状态</span>
-        </div>
+        <Link to="/run" className={styles.chatRunLink} aria-label="流萤，切换到跑步">
+          流萤
+        </Link>
         <button
           type="button"
           className={styles.newChatButton}
@@ -1192,14 +1272,20 @@ export function AgentPage() {
             void revealNewConversation(event.currentTarget, () => switchConversation())
           }
         >
-          <Plus size={21} aria-hidden="true" />
+          <PlusSquare size={19} weight="regular" aria-hidden="true" />
         </button>
-        <AppNavigation />
       </div>
       <div
         ref={conversation}
         className={styles.conversation}
-        data-empty={(!cloud.listing?.items.length && !cloud.prepared && !cloud.error) || undefined}
+        data-empty={
+          (!loadingConversation &&
+            !cloud.listing?.items.length &&
+            !cloud.prepared &&
+            !cloud.error) ||
+          undefined
+        }
+        aria-busy={loadingConversation || readingConversation || undefined}
         role="region"
         aria-label="聊天内容"
         tabIndex={0}
@@ -1207,10 +1293,33 @@ export function AgentPage() {
           const element = event.currentTarget;
           followLatest.current =
             element.scrollHeight - element.scrollTop - element.clientHeight < 48;
-          setAwayFromLatest(!followLatest.current);
+          if (awayFromLatest === followLatest.current) setAwayFromLatest(!followLatest.current);
         }}
       >
-        {!cloud.listing?.items.length ? (
+        {loadingConversation ? (
+          <div className={styles.conversationSkeleton} role="status">
+            <h1 id="agent-title" className="sr-only">
+              正在读取对话
+            </h1>
+            <div className={styles.messageBubbleTurn} aria-hidden="true">
+              <div className={styles.messageUserTurn}>
+                <span className={styles.messageSenderLabel}>你</span>
+                <div className={styles.messageUserBubble}>
+                  <span className={styles.skeletonLine} />
+                </div>
+              </div>
+              <div className={styles.messageAssistantGroup}>
+                <div className={styles.messageAssistantBubble}>
+                  <p className={styles.message}>
+                    <span className={styles.skeletonLine} />
+                    <br />
+                    <span className={styles.skeletonLine} />
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : !cloud.listing?.items.length ? (
           <AgentWelcome
             bridgeTone={bridgeTone}
             bridgeStatus={bridgeStatusText}
@@ -1237,7 +1346,19 @@ export function AgentPage() {
           }}
         />
       </div>
-      <div className={styles.composer}>
+      {skill && !readOnly && !cloud.prepared && cloud.listing?.configured && (
+        <div className={skillStyles.hint}>
+          <span title={skill.name}>
+            {skipSkill ? '已跳过' : '技能 · '}
+            {skill.name}
+          </span>
+          <button type="button" disabled={composerLocked} onClick={() => setSkipSkill(!skipSkill)}>
+            {skipSkill ? '使用技能' : '跳过技能'}
+          </button>
+        </div>
+      )}
+      {attachment.prompt(draft)}
+      <div className={styles.composer} data-layout={readOnly ? undefined : 'stacked'}>
         {awayFromLatest && (
           <button
             type="button"
@@ -1320,6 +1441,7 @@ export function AgentPage() {
                       </button>
                     </div>
                   )}
+                  {attachment.card}
                   <label className="sr-only" htmlFor="agent-draft">
                     给流萤的消息
                   </label>
@@ -1338,16 +1460,17 @@ export function AgentPage() {
                       event.preventDefault();
                       sendOnline();
                     }}
-                    placeholder="给流萤发消息…"
+                    placeholder={cloud.listing?.items.length ? '继续聊…' : '给流萤发消息'}
                     name="agent-draft"
                     autoComplete="off"
                     maxLength={2000}
-                    disabled={composerLocked}
+                    disabled={composerLocked || loadingConversation}
                     aria-describedby="agent-availability"
                   />
                   <div className={styles.composerFooter}>
                     <button
                       ref={toolsTrigger}
+                      disabled={!!attachment.file || attachment.busy}
                       type="button"
                       className={styles.toolsTrigger}
                       aria-label="更多输入选项"
@@ -1356,11 +1479,13 @@ export function AgentPage() {
                       aria-expanded={toolsOpen}
                       onClick={() => {
                         setAccountOpen(false);
+                        setToolsExpanded(false);
                         setToolsOpen(true);
                       }}
                     >
                       <Plus size={22} aria-hidden="true" />
                     </button>
+                    {attachment.entry(!ready || composerLocked || !!runId || loadingConversation)}
                     {voiceTrigger}
                     <button
                       type="button"
@@ -1371,7 +1496,7 @@ export function AgentPage() {
                       }
                       onClick={sendOnline}
                     >
-                      <ArrowUp size={22} weight="bold" aria-hidden="true" />
+                      <ArrowUp size={21} weight="regular" aria-hidden="true" />
                       <span className="sr-only">在线执行</span>
                     </button>
                   </div>
@@ -1390,13 +1515,15 @@ export function AgentPage() {
             </span>
             <p
               id="agent-availability"
-              className={agentConfigured ? 'sr-only' : styles.availability}
+              className={agentConfigured || loadingConversation ? 'sr-only' : styles.availability}
             >
-              {agentConfigured
-                ? continuousAuthorization
-                  ? '持续授权已开启，普通文字点击即发送'
-                  : '在线发送前会再次确认'
-                : '在线服务未配置，可在账户详情中设置'}
+              {loadingConversation
+                ? '正在读取对话'
+                : agentConfigured
+                  ? continuousAuthorization
+                    ? '持续授权已开启，普通文字点击即发送'
+                    : '在线发送前会再次确认'
+                  : '在线服务未配置，可在账户详情中设置'}
             </p>
           </>
         )}
@@ -1420,32 +1547,84 @@ export function AgentPage() {
             <div
               ref={toolsDialog}
               className={styles.toolsSheet}
+              data-expanded={toolsExpanded}
               role="dialog"
               aria-modal="true"
               aria-labelledby="agent-tools-title"
             >
+              <button
+                type="button"
+                className={styles.toolsSheetHandle}
+                aria-label={toolsExpanded ? '收起到半屏' : '展开输入选项'}
+                aria-expanded={toolsExpanded}
+                onPointerDown={(event) => {
+                  if (!event.isPrimary || event.button !== 0) return;
+                  toolsDragStart.current = event.clientY;
+                  toolsDragHandled.current = false;
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                }}
+                onPointerUp={(event) => {
+                  const start = toolsDragStart.current;
+                  toolsDragStart.current = null;
+                  if (start === null) return;
+                  const travel = event.clientY - start;
+                  if (Math.abs(travel) < 32) return;
+                  toolsDragHandled.current = true;
+                  if (travel < 0) setToolsExpanded(true);
+                  else if (toolsExpanded) setToolsExpanded(false);
+                  else setToolsOpen(false);
+                }}
+                onPointerCancel={() => {
+                  toolsDragStart.current = null;
+                }}
+                onClick={(event) => {
+                  if (event.detail > 0 && toolsDragHandled.current) return;
+                  setToolsExpanded((expanded) => !expanded);
+                }}
+              >
+                <span aria-hidden="true" />
+              </button>
               <header className={styles.toolsSheetHeader}>
-                <h2 id="agent-tools-title">输入选项</h2>
-                <button type="button" aria-label="关闭输入选项" onClick={() => setToolsOpen(false)}>
+                <h2 id="agent-tools-title">添加到对话</h2>
+                <button
+                  ref={toolsCloseButton}
+                  type="button"
+                  aria-label="关闭输入选项"
+                  onClick={() => setToolsOpen(false)}
+                >
                   <X size={22} aria-hidden="true" />
                 </button>
               </header>
               <div className={styles.toolsSheetBody}>
-                <button
-                  type="button"
-                  className={styles.saveButton}
-                  aria-label="仅保存"
-                  aria-describedby="agent-local-scope"
-                  disabled={!ready || composerLocked || !draft.trim() || draft.length > 2000}
-                  onClick={() => {
-                    void save();
-                    setToolsOpen(false);
-                  }}
+                <details
+                  className={styles.referencePicker}
+                  open={trainingOpen}
+                  onToggle={(event) => setTrainingOpen(event.currentTarget.open)}
                 >
-                  {tasks.pending ? '处理中…' : '仅保存到本机'}
-                </button>
+                  <summary data-selected={Boolean(runId)}>
+                    <PersonSimpleRun size={18} aria-hidden="true" />
+                    <span>训练记录{runId ? ' · 已选择' : ''}</span>
+                    <CaretRight className={styles.toolsEntryCaret} size={16} aria-hidden="true" />
+                  </summary>
+                  {trainingOpen && (
+                    <TrainingRecordPicker
+                      ready={ready}
+                      disabled={composerLocked}
+                      selected={runId}
+                      onSelect={(id) => {
+                        setRunId(id);
+                        setTrainingOpen(false);
+                        setToolsOpen(false);
+                      }}
+                    />
+                  )}
+                </details>
                 <details className={styles.referencePicker}>
-                  <summary>本次参考{knowledge || memoryRefs.length ? ' · 已选择' : ''}</summary>
+                  <summary data-selected={Boolean(knowledge || memoryRefs.length)}>
+                    <Stack size={18} aria-hidden="true" />
+                    <span>知识库{knowledge || memoryRefs.length ? ' · 已选择' : ''}</span>
+                    <CaretRight className={styles.toolsEntryCaret} size={16} aria-hidden="true" />
+                  </summary>
                   <fieldset className={styles.selectionFieldset} disabled={composerLocked}>
                     <AgentMemoryPreview
                       status={bridgeStatus}
@@ -1461,17 +1640,84 @@ export function AgentPage() {
                     查看用户须知
                   </Link>
                 </details>
-                <AgentMcpPicker
-                  selected={mcpServices}
-                  onChange={setMcpServices}
-                  disabled={!ready || composerLocked}
-                  scopeKey={pluginScope}
-                />
+                <details className={styles.referencePicker}>
+                  <summary>
+                    <PuzzlePiece size={18} aria-hidden="true" />
+                    <span>插件{mcpServices.length > 0 && <>（{mcpServices.length}）</>}</span>
+                    <CaretRight className={styles.toolsEntryCaret} size={16} aria-hidden="true" />
+                  </summary>
+                  <AgentMcpPicker
+                    selected={mcpServices}
+                    onChange={setMcpServices}
+                    disabled={!ready || composerLocked}
+                    scopeKey={pluginScope}
+                  />
+                </details>
+                <button
+                  type="button"
+                  className={styles.saveButton}
+                  hidden={!toolsExpanded && !draft.trim()}
+                  aria-label="仅保存"
+                  aria-describedby="agent-local-scope"
+                  disabled={!ready || composerLocked || !draft.trim() || draft.length > 2000}
+                  onClick={() => {
+                    void save();
+                    setToolsOpen(false);
+                  }}
+                >
+                  {tasks.pending ? '处理中…' : '仅保存到本机'}
+                </button>
               </div>
             </div>
           </div>,
           document.body,
         )}
     </section>
+  );
+}
+
+function TrainingRecordPicker({
+  ready,
+  disabled,
+  selected,
+  onSelect,
+}: {
+  ready: boolean;
+  disabled: boolean;
+  selected?: string;
+  onSelect: (id: string) => void;
+}) {
+  const history = useHistoryRecords(ready ? 'ready' : 'unavailable');
+  if (!ready) return <p>连接手机后查看本地训练记录。</p>;
+  if (history.phase === 'loading') return <p role="status">正在读取训练记录…</p>;
+  if (history.phase === 'empty') return <p>暂无训练记录。</p>;
+
+  return (
+    <fieldset className={styles.selectionFieldset} disabled={disabled}>
+      <legend>选择一条跑步记录</legend>
+      {history.phase === 'error' && (
+        <button type="button" onClick={history.retry}>
+          重新读取
+        </button>
+      )}
+      {history.data?.items.map((item) => (
+        <button
+          key={item.id}
+          type="button"
+          aria-pressed={selected === item.id}
+          disabled={!selectedRunIdSchema.safeParse(item.id).success}
+          onClick={() => onSelect(item.id)}
+        >
+          {new Date(item.startedAt).toLocaleString('zh-CN')} ·{' '}
+          {(item.distanceMeters / 1000).toFixed(2)} 公里
+        </button>
+      ))}
+      {history.loadMoreError && <p role="alert">读取更多记录失败。</p>}
+      {history.data?.hasNextPage && (
+        <button type="button" disabled={history.isLoadingMore} onClick={history.loadMore}>
+          {history.isLoadingMore ? '正在读取…' : '更多记录'}
+        </button>
+      )}
+    </fieldset>
   );
 }

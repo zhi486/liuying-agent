@@ -87,14 +87,53 @@ for (const theme of ['morning', 'night']) {
         document.documentElement.style.fontSize = '20px';
       });
     const list = page.getByRole('region', { name: '已登记服务' });
-    await list.getByRole('button', { name: '管理此服务' }).first().click();
+    await list
+      .getByRole('button', { name: /^管理此服务/ })
+      .first()
+      .click();
     await expect(page.getByRole('alert')).toHaveText(/操作结果未确认/);
     const item = list.getByRole('listitem').first();
-    await item.getByText('无法管理？移除此服务').click();
+    await item.getByText('移除插件').click();
     const remove = item.getByRole('button', { name: '确认移除列表中的服务' });
     await expect(remove).toBeDisabled();
-    await item.getByRole('checkbox', { name: /确认从列表移除此服务/ }).check();
+    const checkbox = item.getByRole('checkbox', { name: /确认从列表移除此服务/ });
+    await checkbox.check();
     await expect(remove).toBeEnabled();
+    await checkbox.uncheck();
+    await expect(remove).toBeDisabled();
+    await checkbox.check();
+    await item.getByText('无法管理？移除此服务').click();
+    await expect(remove).not.toBeVisible();
+    await item.getByText('无法管理？移除此服务').click();
+    for (const width of [320, 393]) {
+      for (const size of [16, 20]) {
+        for (const height of [800, 420]) {
+          await page.setViewportSize({ width, height });
+          await page.evaluate((size) => {
+            document.documentElement.style.fontSize = `${size}px`;
+          }, size);
+          await checkbox.scrollIntoViewIfNeeded();
+          await expect(checkbox).toBeInViewport();
+          await remove.focus();
+          await remove.scrollIntoViewIfNeeded();
+          await expect(remove).toBeFocused();
+          await expect(remove).toBeInViewport();
+          expect(
+            await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+          ).toBe(true);
+          await page.screenshot({
+            path: `build/mcp-cleanup-confirm-${theme}-${width}-${height}-${size}.png`,
+          });
+        }
+      }
+    }
+    expect(
+      await page.evaluate(() =>
+        (window as unknown as { mcpCleanupCalls: string[] }).mcpCleanupCalls.filter(
+          (name) => name === 'mcp.remove',
+        ),
+      ),
+    ).toHaveLength(0);
     await remove.focus();
     await remove.scrollIntoViewIfNeeded();
     await expect(remove).toBeInViewport();
@@ -106,7 +145,7 @@ for (const theme of ['morning', 'night']) {
     await remove.click();
     await expect(page.getByText(/服务已移除，这台手机的私密配置已撤销/)).toBeVisible();
     await expect(list.getByRole('listitem')).toHaveCount(1);
-    await expect(list.getByText('https://other.example.com/mcp', { exact: true })).toBeVisible();
+    await expect(list.getByRole('button', { name: '管理此服务：other.example.com' })).toBeVisible();
     const calls = await page.evaluate(
       () => (window as unknown as { mcpCleanupCalls: string[] }).mcpCleanupCalls,
     );

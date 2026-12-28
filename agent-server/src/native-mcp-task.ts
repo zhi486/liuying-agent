@@ -64,7 +64,8 @@ export async function createNativeMcpTask(options: {
     alive();
     ledger = await createExecutionLedger({ db, execution });
     if (ledger.ownerId !== principal.ownerId) throw new CloudError('unauthenticated');
-    const port = await createMcpModelTools({ db, principal, execution, services,
+    const sessionTimeoutMs = ledger.taskDurationMs === 60000 ? 35000 : 25000;
+    const port = await createMcpModelTools({ db, principal, execution, services, sessionTimeoutMs,
       async awaitConfirmation(row, dispatch, callSignal) {
         await serviceCheck(dispatch);
         callSignal.throwIfAborted();
@@ -91,7 +92,7 @@ export async function createNativeMcpTask(options: {
         if (!session) {
           if (channels.size >= 6) throw new CloudError('inactive');
           const value = intent(row, dispatch);
-          const remaining = Math.min(25000, await check());
+          const remaining = Math.min(sessionTimeoutMs, await check());
           const channel = new NativeMcpChannel({ ...principal, ...value }, async () => serviceCheck(dispatch), remaining);
           session = { channel, intent: value, dispatch }; sessions.set(dispatch, session); channels.add(channel);
         }

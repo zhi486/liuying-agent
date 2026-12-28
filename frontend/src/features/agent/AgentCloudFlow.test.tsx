@@ -7,8 +7,67 @@ import { AgentUsagePage } from '../settings/AgentUsagePage';
 import { useKnowledgePreferences } from '../settings/useKnowledgePreferences';
 import { cloudCommandSchemas, cloudListingSchema, runSummarySchema } from '../../bridge/cloudAgent';
 import mcpFixture from '../../../../contracts/mcp-phone-v1/settings.json';
+import { setAutoMcpSelection } from '../settings/autoMcpSelection';
+
+import { installSkill, setSkillEnabled, removeSkill } from '../skills/skills';
 
 const send = vi.hoisted(() => vi.fn());
+
+it('技能匹配必须预览，取消保留草稿，停用后不能确认旧预览', async () => {
+  const active = {
+    ...empty,
+    chatAuthorized: true,
+    chatConsentContext: 'a'.repeat(64),
+    conversationId: id,
+    conversations: [{ id, title: '夜跑', updatedAtMillis: 1000 }],
+  };
+  installSkill({
+    name: 'night-run',
+    description: '夜跑',
+    keywords: ['今晚怎么跑'],
+    body: '分三点回答',
+  });
+  setSkillEnabled('night-run', true);
+  try {
+    send.mockImplementation(async (name: string, body: { prompt?: string }) => {
+      if (name === 'cloud.list' || name === 'cloud.discard') return accepted(active);
+      if (name === 'agent.list')
+        return accepted({ commandId, offset: 0, limit: 20, totalItems: 0, items: [] });
+      if (name === 'cloud.prepare')
+        return accepted({
+          ...prepared,
+          prompt: body.prompt,
+          memories: [],
+          conversation: { version: 'conversation_v1', id, approved: true, messages: [] },
+        });
+      throw Error('禁止真实发送');
+    });
+    mount();
+    await screen.findByText('持续授权已开启，普通文字点击即发送');
+    const input = screen.getByLabelText('给流萤的消息');
+    fireEvent.change(input, { target: { value: prepared.prompt } });
+    expect(screen.getByText(/night-run/)).toBeTruthy();
+    const submit = () => fireEvent.click(screen.getByRole('button', { name: '在线执行' }));
+    submit();
+    fireEvent.click(await screen.findByText('暂不发送'));
+    expect(input).toHaveValue(prepared.prompt);
+    submit();
+    const confirm = await screen.findByText('同意本次上传并发送');
+    expect(send).toHaveBeenCalledWith('cloud.prepare', {
+      prompt: expect.stringContaining('分三点回答'),
+      memoryRefs: [],
+      conversationId: id,
+    });
+    setSkillEnabled('night-run', false);
+    fireEvent.click(confirm);
+    await screen.findByText(/技能已变化/);
+    expect(
+      send.mock.calls.some(([name]) => name === 'cloud.send' || name === 'cloud.confirm'),
+    ).toBe(false);
+  } finally {
+    removeSkill('night-run');
+  }
+});
 const originalScroll = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');
 beforeAll(() =>
   Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
@@ -426,7 +485,56 @@ it('发送当前会话标识并预览完整上一轮，不把上下文当作新�
   expect(screen.getByText('你：我喜欢夜跑')).toBeInTheDocument();
   expect(send.mock.calls.some(([name]) => name === 'cloud.confirm')).toBe(false);
 });
+it('持续授权开启时历史摘要仍须单次确认', async () => {
+  const messages = [
+    { role: 'user', text: '我喜欢夜跑' },
+    { role: 'assistant', text: '我们按晚间安排' },
+  ];
+  send.mockImplementation(async (name: string, body: unknown) => {
+    if (name === 'cloud.list')
+      return accepted({
+        ...empty,
+        chatAuthorized: true,
+        chatConsentContext: 'a'.repeat(64),
+        conversationId: id,
+        conversations: [{ id, title: '夜跑', updatedAtMillis: 1000 }],
+      });
+    if (name === 'cloud.prepare') {
+      expect(body).toEqual({ prompt: prepared.prompt, memoryRefs: [], conversationId: id });
+      return accepted({
+        ...prepared,
+        memories: [],
+        conversation: {
+          version: 'conversation_v2',
+          id,
+          approved: true,
+          messages,
+          summary: {
+            requestId: id,
+            fingerprint: 'a'.repeat(64),
+            sourceIds: [id],
+            text: '合成历史摘要',
+          },
+        },
+      });
+    }
+    if (name === 'agent.list')
+      return accepted({ commandId, offset: 0, limit: 20, totalItems: 0, items: [] });
+    return accepted({});
+  });
+  mount();
+  await waitFor(() => expect(screen.getByRole('button', { name: '在线执行' })).toBeDisabled());
+  fireEvent.change(screen.getByLabelText('给流萤的消息'), { target: { value: prepared.prompt } });
+  await waitFor(() => expect(screen.getByRole('button', { name: '在线执行' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: '在线执行' }));
+  expect(await screen.findByText('本次会话上下文（1 轮）')).toBeInTheDocument();
+  expect(screen.getByText(/合成历史摘要/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '同意本次上传并发送' })).toBeInTheDocument();
+  expect(send.mock.calls.some(([name]) => name === 'cloud.send')).toBe(false);
+  expect(send.mock.calls.some(([name]) => name === 'cloud.confirm')).toBe(false);
+});
 beforeEach(() => {
+  setAutoMcpSelection(false);
   send.mockReset();
   useKnowledgePreferences.setState({ health: false, firefly: false, allowSpoilers: false });
   listing = empty;
@@ -458,11 +566,11 @@ beforeEach(() => {
   });
 });
 async function openReferencePicker() {
-  if (!screen.queryByRole('dialog', { name: '输入选项' })) {
+  if (!screen.queryByRole('dialog', { name: '添加到对话' })) {
     fireEvent.click(screen.getByRole('button', { name: '更多输入选项' }));
-    await screen.findByRole('dialog', { name: '输入选项' });
+    await screen.findByRole('dialog', { name: '添加到对话' });
   }
-  fireEvent.click(screen.getByText('本次参考'));
+  fireEvent.click(screen.getByText(/^知识库/));
 }
 
 async function authorize(withMemory = true) {
@@ -803,11 +911,11 @@ it('来源及任务选择重载保留，纯文本地址不允许注入，撤回�
   };
   listing = { ...empty, items: [stored] };
   const first = mount();
-  fireEvent.click(await screen.findByLabelText('查看来源 1'));
+  fireEvent.click(await screen.findByText('查看依据（1）'));
   expect(await screen.findByRole('region', { name: '知识来源' })).toHaveTextContent(source.url);
   first.unmount();
   mount();
-  fireEvent.click(await screen.findByLabelText('查看来源 1'));
+  fireEvent.click(await screen.findByText('查看依据（1）'));
   const region = await screen.findByRole('region', { name: '知识来源' });
   expect(region).toHaveTextContent('发布：未提供');
   expect(region).toHaveTextContent('2026-09-23');
@@ -885,6 +993,53 @@ it('页面重载后显示保存的回答，恢复仅调用原请求查询', asyn
     false,
   );
 });
+it('流式中断后重载，只恢复原请求一次，续聊仍使用原会话', async () => {
+  const session = {
+    ...empty,
+    conversationId: id,
+    conversations: [{ id, title: '夜跑', updatedAtMillis: 1000 }],
+  };
+  const pending = { ...row, status: 'running', resultState: 'none', answer: null, memoryRefs: [] };
+  listing = { ...session, items: [{ ...pending, busy: true, draftAnswer: '尚未完成的片段' }] };
+  const first = mount();
+  await screen.findByText('尚未完成的片段');
+  first.unmount();
+
+  listing = {
+    ...session,
+    items: [{ ...pending, error: '连接或读取在线服务超时。可恢复查询原任务。' }],
+  };
+  mount();
+  const recover = await screen.findByRole('button', { name: '恢复查询' });
+  expect(screen.queryByText('尚未完成的片段')).not.toBeInTheDocument();
+  expect(send.mock.calls.some(([name]) => name === 'cloud.recover')).toBe(false);
+  listing = { ...session, items: [row] };
+  fireEvent.click(recover);
+  fireEvent.click(recover);
+  await screen.findByText(row.answer);
+  expect(send.mock.calls.filter(([name]) => name === 'cloud.recover')).toEqual([
+    ['cloud.recover', { requestId: token }],
+  ]);
+  expect(screen.getAllByText(row.answer)).toHaveLength(1);
+  expect(screen.queryByText('查询已中断，结果待同步')).not.toBeInTheDocument();
+  expect(
+    send.mock.calls.some(([name]) =>
+      ['cloud.prepare', 'cloud.send', 'cloud.confirm', 'agent.submit'].includes(name),
+    ),
+  ).toBe(false);
+
+  const prompt = '那明天呢';
+  fireEvent.change(screen.getByLabelText('给流萤的消息'), { target: { value: prompt } });
+  fireEvent.click(screen.getByRole('button', { name: '在线执行' }));
+  await waitFor(() =>
+    expect(send).toHaveBeenCalledWith('cloud.prepare', {
+      prompt,
+      memoryRefs: [],
+      conversationId: id,
+    }),
+  );
+});
+
 it('查询中断不继续显示正在思考，直接恢复只查询同一任务', async () => {
   listing = {
     ...empty,
@@ -1024,7 +1179,13 @@ it('协议拒绝假授权、正文和凭据偷渡，回答按纯文本展示', a
   expect(answer.querySelector('img')).toBeNull();
 });
 
-it.each([false, true])('选择插件时必须单次预览，返回范围不符 %s 时不发送', async (mismatch) => {
+it.each([
+  [false, false],
+  [true, false],
+  [false, true],
+  [true, true],
+])('插件范围需预览，范围不符 %s，自动选用 %s', async (mismatch, automatic) => {
+  setAutoMcpSelection(automatic);
   const active = {
     ...empty,
     chatAuthorized: true,
@@ -1061,9 +1222,9 @@ it.each([false, true])('选择插件时必须单次预览，返回范围不符 %
   });
   mount();
   await screen.findByText('持续授权已开启，普通文字点击即发送');
-  fireEvent.click(screen.getByLabelText('更多输入选项'));
-  fireEvent.click(screen.getByRole('button', { name: '读取可用插件' }));
-  fireEvent.click(await screen.findByRole('checkbox'));
+  if (!automatic) fireEvent.click(screen.getByLabelText('更多输入选项'));
+  if (!automatic) fireEvent.click(screen.getByRole('button', { name: '读取可用插件' }));
+  if (!automatic) fireEvent.click(await screen.findByRole('checkbox'));
   fireEvent.change(screen.getByLabelText('给流萤的消息'), { target: { value: prepared.prompt } });
   fireEvent.click(screen.getByRole('button', { name: '在线执行' }));
   if (mismatch) {
@@ -1083,8 +1244,8 @@ it.each([false, true])('选择插件时必须单次预览，返回范围不符 %
     await waitFor(() =>
       expect(send).toHaveBeenCalledWith('cloud.confirm', { token, approved: true }),
     );
-    fireEvent.click(screen.getByLabelText('更多输入选项'));
-    expect(screen.getByRole('checkbox')).not.toBeChecked();
+    if (!automatic) fireEvent.click(screen.getByLabelText('更多输入选项'));
+    if (!automatic) expect(screen.getByRole('checkbox')).not.toBeChecked();
   }
   expect(send.mock.calls.some(([name]) => name === 'cloud.send')).toBe(false);
 });

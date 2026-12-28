@@ -180,3 +180,48 @@ it('B 视图只汇总当前会话已知估算，切换展开不触发额外命�
   expect(screen.getByRole('button', { name: /已删除对话的用量/ })).toHaveTextContent('$0.009000');
   expect(send.mock.calls).toEqual([['cloud.list', {}]]);
 });
+
+it('摘要已确认 token 与待确认次数独立展示，费用缺失时保持未知', async () => {
+  send.mockResolvedValue({
+    status: 'accepted',
+    data: {
+      ...listing,
+      summaryUsage: { inputTokens: 120, outputTokens: 12, pending: 1, requests: 2 },
+    },
+  });
+  render(
+    <MemoryRouter>
+      <AgentUsagePage />
+    </MemoryRouter>,
+  );
+  expect(await screen.findByRole('region', { name: '历史摘要用量' })).toHaveTextContent(
+    '1 次用量待确认',
+  );
+  expect(screen.getByText('暂无可展示的摘要费用估算。')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Token 用量' }));
+  expect(screen.getByText('已确认输入 120、输出 12 token。')).toBeVisible();
+  expect(screen.queryByText('暂无可展示的摘要费用估算。')).not.toBeInTheDocument();
+});
+
+it('摘要费用只在主动点击后读取，并标出已知估算覆盖的记录数', async () => {
+  send.mockImplementation(async (name: string) => ({
+    status: 'accepted',
+    data:
+      name === 'cloud.list'
+        ? {
+            ...listing,
+            summaryUsage: { inputTokens: 120, outputTokens: 12, pending: 1, requests: 2 },
+          }
+        : { commandId: id, estimatedMicros: 42, known: 1, checked: 2 },
+  }));
+  render(
+    <MemoryRouter>
+      <AgentUsagePage />
+    </MemoryRouter>,
+  );
+  const read = await screen.findByRole('button', { name: '读取云端摘要费用' });
+  expect(send.mock.calls).toEqual([['cloud.list', {}]]);
+  fireEvent.click(read);
+  expect(await screen.findByText(/\$0\.000042 USD/)).toHaveTextContent(/最近 2 条中，1 条/);
+  expect(send.mock.calls[1]).toEqual(['cloud.summaryEstimates', {}]);
+});

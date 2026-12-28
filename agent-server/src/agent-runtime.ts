@@ -4,6 +4,8 @@ import { createCloudTasks } from './cloud-tasks.ts';
 import { createAgentService } from './agent-service.ts';
 import { CloudError, DATABASE_TIME_SQL, parseSubmission, uuid, type CloudErrorCode, type CloudTaskView } from './cloud-task-contracts.ts';
 import { createInputTokenCounter } from './token-count/counter.ts';
+import { createSummaryApplication } from './summary-factory.ts';
+import { createSummaryDoStore } from './summary-do-store.ts';
 import { readRuntimeConfig } from './runtime-config.ts';
 import { createRuntimeLifetime } from './runtime-lifetime.ts';
 import { NativeMemoryChannel, type NativeMemoryRequest } from './native-memory-channel.ts';
@@ -67,12 +69,25 @@ export class LiuyingAgentRuntime extends DurableObject<Env> {
     return counter(raw);
   }
 
-  async execute(authorization: string, submission: unknown, receipt: Receipt, streaming = false): Promise<RuntimeReply> {
+  async summary(request: Request): Promise<Response> {
+    const authorization = request.headers.get('Authorization') ?? '';
+    await this.#authenticate(authorization);
+    const { apiKey, rate } = readRuntimeConfig(this.env);
+    const application = createSummaryApplication({
+      db: this.env.DB,
+      store: createSummaryDoStore(this.ctx.storage),
+      model: { apiKey, countInputTokens: raw => this.#count(raw) },
+      rate: { input: rate.inputMicrosPerMillion, output: rate.outputMicrosPerMillion },
+    });
+    return application.handle(request);
+  }
+
+  async execute(authorization: string, submission: unknown, receipt: Receipt, streaming = false, extendedMcpDeadline = false): Promise<RuntimeReply> {
     const lifetime = createRuntimeLifetime();
     let ownSlot: ActiveExecution | undefined;
     try {
       const principal = await lifetime.wait(this.#authenticate(authorization));
-      if (typeof streaming !== 'boolean') throw new CloudError('invalid_request');
+      if (typeof streaming !== 'boolean' || typeof extendedMcpDeadline !== 'boolean') throw new CloudError('invalid_request');
       const parsed = parseSubmission(submission);
       while (this.#preparing) await lifetime.wait(this.#preparing);
       let release!: () => void;
@@ -121,7 +136,7 @@ export class LiuyingAgentRuntime extends DurableObject<Env> {
               return window.port;
             },
           });
-          prepared = await lifetime.wait(service.prepare(authorization, submission));
+          prepared = await lifetime.wait(service.prepare(authorization, submission, extendedMcpDeadline));
           if (prepared.run) {
             if (streaming) this.#events.start(prepared.task.id, principal.deviceId);
             lifetime.setRemaining(prepared.task.deadlineAtMillis - Date.now());

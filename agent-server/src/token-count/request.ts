@@ -17,6 +17,7 @@ export type WireTool = {
   function: { name: ToolName; description: string; parameters: Record<string, unknown> };
 };
 export type CountingRequest = {
+  tool_choice?: 'none';
   model: 'deepseek-flash';
   thinking: { type: 'disabled' };
   max_tokens: number;
@@ -58,7 +59,9 @@ export function parseCountingRequest(raw: string): CountingRequest {
     requireValue(typeof raw === 'string' && new TextEncoder().encode(raw).length <= 65536);
     const parsed = canonicalJson(raw);
     const streaming = parsed !== null && typeof parsed === 'object' && 'stream' in parsed && parsed.stream === true;
+    const answerOnly = parsed !== null && typeof parsed === 'object' && 'tool_choice' in parsed && parsed.tool_choice === 'none';
     const request = object(parsed, ['model', 'thinking', 'stream', 'max_tokens', 'messages', 'tools',
+      ...(answerOnly ? ['tool_choice'] : []),
       ...(streaming ? ['stream_options'] : [])]);
     requireValue(request.model === 'deepseek-flash' && (streaming || request.stream === false));
     if (streaming) requireValue(object(request.stream_options, ['include_usage']).include_usage === true);

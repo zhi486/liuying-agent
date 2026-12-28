@@ -1,10 +1,22 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CURATED_KNOWLEDGE } from '../src/knowledge-corpus.ts';
+import { CURATED_KNOWLEDGE, curatedKnowledgeIndex } from '../src/knowledge-corpus.ts';
 import { createKnowledgeIndex, type KnowledgeLibrary } from '../src/knowledge.ts';
 
 const index = createKnowledgeIndex(CURATED_KNOWLEDGE);
 const now = Date.UTC(2026, 9, 31);
+test('复用公开语料索引时不复用查询、授权或时效判断', () => {
+  const shared = curatedKnowledgeIndex();
+  assert.equal(shared, curatedKnowledgeIndex());
+  for (const allowSpoilers of [true, false]) {
+    for (const query of ['流萤身份', '步行和久坐']) {
+      for (const time of [now, Date.UTC(2032, 0, 1)]) {
+        const request = { library: 'both' as const, query, allowSpoilers, now: time };
+        assert.deepEqual(shared.search(request), index.search(request));
+      }
+    }
+  }
+});
 const search = (library: KnowledgeLibrary, query: string, allowSpoilers = false) =>
   index.search({ library, query, allowSpoilers, now });
 

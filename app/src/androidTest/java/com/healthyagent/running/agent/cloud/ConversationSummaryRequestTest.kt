@@ -86,8 +86,19 @@ class ConversationSummaryRequestTest {
             assertNull(ConversationSummaryProtocol.decode(row.snapshotJson!!).summary)
             assertEquals(7L, row.inputTokens); assertTrue(row.remoteFinished)
             db.conversationLifecycleDao().delete(identity, conversation.id, 3)
+            db.close(); db = open(); dao = db.conversationSummaryRequestDao()
             assertNull(dao.readCompleted(identity, conversation.id, candidate))
+            val pending = dao.pendingWithdrawals(identity.origin, identity.ownerId, identity.deviceId, identity.credentialRef).single()
+            assertEquals(request, pending.requestId)
+            assertNull(pending.snapshotJson)
+            assertNull(pending.sourceIdsJson)
+            assertNull(pending.referencesJson)
+            assertFalse(dao.confirmWithdrawal(pending.copy(revision = pending.revision - 1),
+                ConversationSummaryProtocol.Result.Withdrawn(true)))
+            assertTrue(dao.confirmWithdrawal(pending, ConversationSummaryProtocol.Result.Withdrawn(true)))
+            assertTrue(dao.pendingWithdrawals(identity.origin, identity.ownerId, identity.deviceId, identity.credentialRef).isEmpty())
             assertEquals(7L, dao.find(request)!!.inputTokens)
+            assertEquals(2L, dao.find(request)!!.outputTokens)
         } finally { db.close() }
     }
 

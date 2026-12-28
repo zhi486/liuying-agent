@@ -204,7 +204,7 @@ describe('真实本地设置', () => {
     const entries = [
       ['账单与用量', '/settings/usage', '查看模型调用、费用和本机用量记录', '用量'],
       ['聊天授权', '/settings/chat', '管理哪些会话可以发送给在线 Agent', '授权'],
-      ['MCP 插件', '/settings/plugins', '连接工具与数据源，管理本机插件授权', '连接'],
+      ['插件', '/settings/plugins', '连接工具与数据源，管理本机插件授权', '连接'],
       ['长期记忆', '/memories', '管理跑步习惯、表达偏好和已保存事实', '记忆'],
       ['用户须知', '/settings/notices', '查看联网、记忆和语音相关说明', '说明'],
     ] as const;
@@ -380,8 +380,17 @@ describe('真实本地设置', () => {
     expect(voiceToggle).not.toBeChecked();
     expect(voiceToggle.closest('label')).toHaveTextContent('已关闭');
     expect(sendNativeCommandMock).toHaveBeenCalledTimes(1);
-    fireEvent.change(screen.getByLabelText('陪跑语气'), { target: { value: 'gentle' } });
-    fireEvent.change(screen.getByLabelText('动态效果'), { target: { value: 'reduced' } });
+    for (const panel of document.querySelectorAll('dialog')) {
+      panel.showModal = () => panel.setAttribute('open', '');
+      panel.close = () => panel.removeAttribute('open');
+    }
+    fireEvent.click(screen.getByRole('button', { name: /陪跑语气/ }));
+    expect(screen.getByRole('dialog', { name: '陪跑语气' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '温和' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /动态效果/ }));
+    expect(screen.getByRole('dialog', { name: '动态效果' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '克制' }));
     fireEvent.click(screen.getByRole('button', { name: '保存跑步偏好' }));
 
     await waitFor(() =>

@@ -12,6 +12,7 @@ async function systemBack(page: Page) {
 }
 
 async function management(page: Page) {
+  if (await page.getByRole('navigation', { name: '账户与管理' }).isVisible()) return;
   await page.getByRole('button', { name: '打开侧边栏' }).click();
   await page.getByRole('button', { name: '设置与管理' }).click();
   const back = page.getByRole('button', { name: '返回会话列表', exact: true });

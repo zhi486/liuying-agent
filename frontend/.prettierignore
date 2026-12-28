@@ -4,4 +4,3 @@ coverage/
 playwright-report/
 test-results/
 build/
-.validation-store/

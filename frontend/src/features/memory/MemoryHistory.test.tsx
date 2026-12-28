@@ -42,10 +42,10 @@ it('只读分页且恢复按钮仅传目标版本，不直接写入', async () =
   render(
     <MemoryHistory memory={memory} ready busy={false} onRestore={restore} onClose={vi.fn()} />,
   );
-  await screen.findByText('偏好12');
+  await screen.findByLabelText('查看版本 12');
   expect(screen.queryByRole('button', { name: '恢复版本 12' })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: '历史下一页' }));
-  await screen.findByText('偏好1');
+  fireEvent.click(await screen.findByLabelText('查看版本 1'));
   expect(send.mock.calls[1]).toEqual(['memory.history', { memoryId: id, offset: 10, limit: 10 }]);
   fireEvent.click(screen.getByRole('button', { name: '恢复版本 1' }));
   expect(restore).toHaveBeenCalledWith(revisions[11]);
@@ -79,7 +79,8 @@ it('连接变化后不接受旧历史，忙碌时禁止恢复及翻页', async (
   await act(async () => resolve(result()));
   expect(screen.queryByText('偏好12')).not.toBeInTheDocument();
   view.rerender(<MemoryHistory {...props} ready busy />);
-  await screen.findByText('偏好12');
+  await screen.findByLabelText('查看版本 12');
+  fireEvent.click(screen.getByLabelText('查看版本 11'));
   expect(screen.getByRole('button', { name: '恢复版本 11' })).toBeDisabled();
   expect(screen.getByRole('button', { name: '历史下一页' })).toBeDisabled();
 });

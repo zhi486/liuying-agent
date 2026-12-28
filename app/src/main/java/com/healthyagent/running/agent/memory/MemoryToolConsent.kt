@@ -35,15 +35,25 @@ class MemoryToolConsent(private val read: () -> String?, private val write: (Str
         State(scope.content, generation.content, active, facts)
     }.getOrNull()
 
-    @Synchronized fun current(identity: CloudTaskIdentity): MemoryToolGrant? = state()?.let {
-        if (it.enabled && it.scope == CloudChatConsent.context(identity)) MemoryToolGrant(it.scope, it.generation, it.factsAllowed) else null
+    @Synchronized fun current(identity: CloudTaskIdentity): MemoryToolGrant? =
+        state()?.takeIf { it.enabled }?.let { grant(CloudChatConsent.context(identity), it) }
+
+    private fun grant(scope: String, saved: State?): MemoryToolGrant? = saved?.let {
+        if (it.enabled && it.scope == scope) MemoryToolGrant(it.scope, it.generation, it.factsAllowed) else null
+    }
+
+    // 展示字段来自同一次读取，实际执行工具时仍重新检查授权。
+    @Synchronized internal fun snapshot(identity: CloudTaskIdentity): Pair<MemoryToolGrant?, String> {
+        val saved = state()
+        val scope = CloudChatConsent.context(identity)
+        return grant(scope, saved) to context(scope, saved)
     }
 
     /** 设置页同时绑定身份及当前授权代际，迟到页面不能重新开启已关闭的权限。 */
-    @Synchronized fun context(identity: CloudTaskIdentity): String = context(identity, state())
+    @Synchronized fun context(identity: CloudTaskIdentity): String = context(CloudChatConsent.context(identity), state())
 
-    private fun context(identity: CloudTaskIdentity, state: State?): String = MemoryToolPolicy.hash(JsonArray(listOf(
-        JsonPrimitive(CloudChatConsent.context(identity)),
+    private fun context(scope: String, state: State?): String = MemoryToolPolicy.hash(JsonArray(listOf(
+        JsonPrimitive(scope),
         state?.let { JsonPrimitive(it.generation) } ?: JsonNull,
         state?.let { JsonPrimitive(it.scope) } ?: JsonNull,
         state?.let { JsonPrimitive(it.enabled) } ?: JsonNull,
@@ -52,8 +62,8 @@ class MemoryToolConsent(private val read: () -> String?, private val write: (Str
     @Synchronized fun set(identity: CloudTaskIdentity, expectedContext: String, enabled: Boolean, factsAllowed: Boolean = false) {
         require(enabled || !factsAllowed)
         val previous = state()
-        require(expectedContext == context(identity, previous)) { "记忆授权已变化，请重新读取" }
         val scope = CloudChatConsent.context(identity)
+        require(expectedContext == context(scope, previous)) { "记忆授权已变化，请重新读取" }
         if (previous?.scope == scope && previous.enabled == enabled && previous.factsAllowed == factsAllowed) return
         val generation = UUID.randomUUID().toString()
         write(buildJsonObject {

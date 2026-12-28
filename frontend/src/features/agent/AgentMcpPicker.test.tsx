@@ -31,7 +31,7 @@ beforeEach(() => {
 it('默认不查询不选择，显式读取目录只发送身份绑定且禁用未配置服务', async () => {
   render(<Harness />);
   expect(send).not.toHaveBeenCalled();
-  expect(screen.getByRole('link', { name: '管理 MCP 插件' })).toHaveAttribute(
+  expect(screen.getByRole('link', { name: '管理插件' })).toHaveAttribute(
     'href',
     '/settings/plugins',
   );
@@ -39,7 +39,7 @@ it('默认不查询不选择，显式读取目录只发送身份绑定且禁用�
   const checkbox = await screen.findByRole('checkbox');
   expect(checkbox).not.toBeChecked();
   fireEvent.click(checkbox);
-  expect(screen.getByText('本次可用插件（1/8）')).toBeInTheDocument();
+  expect(screen.getByText('指定本次插件（1/8）')).toBeInTheDocument();
   expect(send.mock.calls).toEqual([
     ['mcp.status', {}],
     ['mcp.list', { identityToken: fixture.status.identityToken, after: null }],

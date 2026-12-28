@@ -43,8 +43,8 @@ button {
 
 button:focus-visible,
 a:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
+  outline: var(--focus-ring-width) solid var(--accent);
+  outline-offset: var(--focus-ring-offset);
 }
 
 .sr-only {
@@ -123,7 +123,7 @@ a:focus-visible {
   margin: 0;
   color: var(--text);
   font-size: 1.5rem;
-  font-weight: 720;
+  font-weight: var(--weight-heading);
   letter-spacing: 0;
   line-height: 1.28;
   overflow-wrap: anywhere;
@@ -135,7 +135,7 @@ a:focus-visible {
 }
 
 .app-shell-run {
-  --run-background: #17171f;
+  --run-background: #10251e;
   position: fixed;
   inset: 0;
   display: flex;
@@ -151,7 +151,7 @@ a:focus-visible {
   padding: calc(env(safe-area-inset-top) + 0.5rem) 1rem 0.25rem;
   border: 0;
   flex: none;
-  background: #17171f;
+  background: var(--run-background);
   backdrop-filter: none;
 }
 
@@ -163,7 +163,7 @@ a:focus-visible {
   overflow-y: auto;
   overscroll-behavior: none;
   padding-bottom: 0;
-  background: #17171f;
+  background: var(--run-background);
 }
 
 .app-shell-run .app-content > section {
@@ -282,7 +282,7 @@ a:focus-visible {
 .quiet-button,
 .danger-button {
   display: inline-flex;
-  min-height: 3.3rem;
+  min-height: var(--button-min-height);
   align-items: center;
   justify-content: center;
   border-radius: var(--radius-button);
@@ -319,6 +319,20 @@ a:focus-visible {
 .standard-page {
   min-width: 0;
   padding: 1rem 1rem 0;
+}
+
+:root:not([data-theme='night']) .app-shell-page {
+  background-image: var(--brand-sidebar-daylight);
+  background-size: 100% 10rem;
+  background-repeat: no-repeat;
+}
+
+@media (prefers-reduced-transparency: no-preference) {
+  .app-shell-page .app-back-button {
+    background: var(--glass);
+    border-color: var(--glass-border);
+    backdrop-filter: blur(var(--blur-glass));
+  }
 }
 
 .section-heading {

@@ -23,9 +23,11 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okio.Buffer
 
 class DeepseekCompanionTextSource(
-    private val callFactory: Call.Factory = defaultHttpClient(),
+    callFactory: Call.Factory? = null,
     private val diagnosticLogger: DiagnosticLogger = NoOpDiagnosticLogger,
 ) : CompanionTextSource {
+    private val callFactory by lazy { callFactory ?: defaultHttpClient() }
+
     override suspend fun create(request: SpeechRequest): String? {
         if (!request.companionEnabled || request.trigger.ttsPriority == SpeechPriority.URGENT || request.trigger.ruleId == "data_stale") return null
         val config = request.deepseekConfig ?: return null.also { record(DeepseekOutcome.MISSING_CONFIG) }

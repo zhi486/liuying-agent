@@ -1,8 +1,8 @@
 .page {
   min-width: 0;
-  padding-bottom: 2rem;
+  padding-bottom: var(--space-8);
   overflow-wrap: anywhere;
-  line-height: 1.65;
+  line-height: var(--leading-body);
 }
 .page p,
 .page small {
@@ -15,14 +15,14 @@
 .overview {
   display: grid;
   gap: 0.4rem;
-  padding: 1rem;
+  padding: var(--space-4);
   margin: 1rem 0;
   border-radius: var(--radius-card);
-  background: var(--accent-soft);
+  background: var(--brand-selection-fill);
 }
 .overview > span,
 .overview small {
-  font-size: 0.75rem;
+  font-size: var(--text-caption);
 }
 .overview > strong {
   font-size: 1.75rem;
@@ -37,7 +37,7 @@
 }
 .page h2 {
   min-width: 0;
-  font-size: 1rem;
+  font-size: var(--text-section-title);
 }
 .page button {
   min-height: 44px;
@@ -49,13 +49,24 @@
   cursor: pointer;
 }
 .page button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
+  outline: var(--focus-ring-width) solid var(--accent);
+  outline-offset: var(--focus-ring-offset);
+}
+.page .retry {
+  min-height: var(--button-compact-min-height);
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-button);
+  background: var(--surface);
+  font-family: var(--font-sans);
+  font-weight: var(--button-weight);
 }
 .page button:hover {
   background: var(--accent-soft);
 }
-.refresh {
+.page .refresh {
+  min-width: var(--icon-button-size);
+  min-height: var(--icon-button-size);
   display: grid;
   place-items: center;
   flex-shrink: 0;
@@ -108,7 +119,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 0.85rem;
-  font-weight: 550;
+  font-weight: var(--weight-medium);
 }
 .copy small {
   font-size: 0.7rem;

@@ -4,6 +4,7 @@ import type { ModelPort } from '../src/contracts.ts';
 import { TOOL_DEFINITIONS } from '../src/tools.ts';
 import { createDeepseekModel } from '../src/deepseek.ts';
 import { runAgent } from '../src/loop.ts';
+import { parseCountingRequest } from '../src/token-count/request.ts';
 
 const request: Parameters<ModelPort['generate']>[0] = {
   requestId: 'task_1:1',
@@ -35,6 +36,20 @@ const wireReply = {
     prompt_tokens_details: { cached_tokens: 0 },
   },
 };
+
+test('最后只答不查时计数与发送使用同一份请求，拒绝其他工具选择策略', async () => {
+  let counted = '';
+  let sent = '';
+  const model = createDeepseekModel({
+    apiKey: 'test-only-key',
+    countInputTokens: async raw => { counted = raw; return 100; },
+    fetch: async (_, init) => { sent = String(init!.body); return Response.json(wireReply); },
+  });
+  await model.generate({ ...request, answerOnly: true }, new AbortController().signal);
+  assert.equal(sent, counted);
+  assert.equal(parseCountingRequest(sent).tool_choice, 'none');
+  assert.throws(() => parseCountingRequest(sent.replace('"none"', '"required"')));
+});
 
 test('真实适配器将供应商完成归一化，固定模型与输出限制且不自动重试', async () => {
   const sent: { url: string; init: RequestInit }[] = [];

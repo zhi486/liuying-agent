@@ -35,6 +35,7 @@ class NativeWebBridge(
     private val voiceInputService: com.healthyagent.running.agent.voice.VoiceInputService,
     private val mcpManagementService: com.healthyagent.running.agent.mcp.McpManagementService,
     private val memoryDocumentExport: MemoryDocumentExport,
+    private val attachment: ChatAttachment,
 ) {
     private var replyProxy: JavaScriptReplyProxy? = null
     private var snapshotJob: Job? = null
@@ -70,6 +71,7 @@ class NativeWebBridge(
     }
 
     fun resetDocument() {
+        attachment.reset()
         cloudAgentService.stopSpeech()
         memoryDocumentExport.reset()
         cloudAgentService.closeMcpWindows()
@@ -90,10 +92,11 @@ class NativeWebBridge(
 
     private suspend fun handleCommand(name: String, body: JsonObject): CommandOutcome = when (name) {
         "cloud.speak", "cloud.stopSpeech" -> cloudAgentService.handle(name, body)
+        "attachment.pick", "attachment.discard", "attachment.ask" -> attachment.handle(name, body)
         "memory.exportBegin", "memory.exportStatus", "memory.exportCancel" -> memoryDocumentExport.handle(name, body)
         "mcp.status", "mcp.list", "mcp.detail", "mcp.register", "mcp.configure", "mcp.revokePrivate", "mcp.disable", "mcp.approve", "mcp.discover", "mcp.recover", "mcp.endpoint", "mcp.remove" -> mcpManagementService.handle(name, body)
         "voice.begin", "voice.status", "voice.finish", "voice.cancel" -> voiceInputService.handle(name, body)
-        "cloud.list", "cloud.configure", "cloud.prepare", "cloud.confirm", "cloud.send", "cloud.chatConsent", "cloud.memoryAuthorization", "cloud.memoryConsent", "cloud.discard", "cloud.recover", "cloud.cancel", "cloud.withdraw", "cloud.newConversation", "cloud.selectConversation", "cloud.renameConversation", "cloud.archiveConversation", "cloud.restoreConversation", "cloud.deleteConversation", "cloud.retryConversationCleanup" -> cloudAgentService.handle(name, body)
+        "cloud.list", "cloud.summaryEstimates", "cloud.configure", "cloud.prepare", "cloud.confirm", "cloud.send", "cloud.chatConsent", "cloud.summaryConsent", "cloud.memoryAuthorization", "cloud.memoryConsent", "cloud.discard", "cloud.recover", "cloud.cancel", "cloud.withdraw", "cloud.newConversation", "cloud.selectConversation", "cloud.renameConversation", "cloud.archiveConversation", "cloud.restoreConversation", "cloud.deleteConversation", "cloud.retryConversationCleanup" -> cloudAgentService.handle(name, body)
         "agent.submit", "agent.list", "agent.detail", "agent.cancel" -> agentTaskService.handle(name, body)
         "memory.create", "memory.list", "memory.update", "memory.delete", "memory.preview", "memory.history", "memory.restore", "memory.document" -> memoryService.handle(name, body)
         "device.connect" -> commandDispatcher.connectSensor()

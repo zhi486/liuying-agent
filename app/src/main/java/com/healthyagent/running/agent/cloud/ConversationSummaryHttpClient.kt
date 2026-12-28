@@ -18,8 +18,10 @@ import okio.BufferedSink
 /** 尚未装配；调用方须先持久领取，只将原请求的 QUERY 用于恢复。 */
 internal class ConversationSummaryHttpClient(
     private val credentials: CloudCredentialSource,
-    private val calls: Call.Factory,
+    calls: Call.Factory?,
 ) {
+    private val calls by lazy { calls ?: CloudTaskHttpClient.clientBuilder().build() }
+
     class Receipt(val state: String, val remoteFinished: Boolean,
         val usage: ConversationSummaryProtocol.Usage?, private val summary: String?, private val fingerprint: String,
         private val requestId: String) {
@@ -41,7 +43,13 @@ internal class ConversationSummaryHttpClient(
     }
 
     suspend fun execute(identity: CloudTaskIdentity, step: ConversationSummaryProtocol.Step,
-        candidate: ConversationSummaryPolicy.Candidate?): Receipt = withContext(Dispatchers.IO) {
+        candidate: ConversationSummaryPolicy.Candidate?): Receipt = exchange(identity, step, candidate)
+
+    suspend fun withdraw(identity: CloudTaskIdentity, snapshot: ConversationSummaryProtocol.Snapshot): Receipt =
+        exchange(identity, ConversationSummaryProtocol.Step(snapshot, ConversationSummaryProtocol.Action.QUERY), null, withdraw = true)
+
+    private suspend fun exchange(identity: CloudTaskIdentity, step: ConversationSummaryProtocol.Step,
+        candidate: ConversationSummaryPolicy.Candidate?, withdraw: Boolean = false): Receipt = withContext(Dispatchers.IO) {
         val snapshot = step.snapshot
         val action = requireNotNull(step.action)
         val body = if (action == ConversationSummaryProtocol.Action.SUBMIT) {
@@ -57,15 +65,17 @@ internal class ConversationSummaryHttpClient(
         } else null
         val bearer = credentials.read(identity)
         val url = "${identity.origin}/v1/agent/summaries" +
-            if (body == null) "/${snapshot.requestId}" else ""
+            if (body == null) "/${snapshot.requestId}" + if (withdraw) "/withdraw" else "" else ""
         val builder = Request.Builder().url(url).header("Authorization", "Bearer ${bearer.value}")
             .header("Cache-Control", "no-store").header("Accept-Encoding", "identity")
             .tag(AtomicBoolean::class.java, AtomicBoolean(false))
-        if (body != null) builder.post(object : RequestBody() {
+        if (withdraw) builder.header("X-Agent-Summary-Fingerprint", snapshot.fingerprint)
+        val payload = if (withdraw) ByteArray(0) else body
+        if (payload != null) builder.post(object : RequestBody() {
             override fun contentType() = "application/json; charset=utf-8".toMediaType()
             override fun isOneShot() = true
-            override fun contentLength() = body.size.toLong()
-            override fun writeTo(sink: BufferedSink) { sink.write(body) }
+            override fun contentLength() = payload.size.toLong()
+            override fun writeTo(sink: BufferedSink) { sink.write(payload) }
         })
         val request = builder.build()
         coroutineContext.ensureActive()
@@ -86,7 +96,9 @@ internal class ConversationSummaryHttpClient(
                                     media.parameter("charset")?.lowercase()?.let { it != "utf-8" } != true)
                                 val bytes = responseBody.byteStream().use { it.readCloudBytes(20000) }
                                 val text = Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString()
-                                parse(text, snapshot.requestId, snapshot.fingerprint)
+                                parse(text, snapshot.requestId, snapshot.fingerprint).also { receipt ->
+                                    require(!withdraw || receipt.state == "withdrawn")
+                                }
                             }
                             continuation.resume(receipt)
                         } catch (error: Exception) { continuation.resumeWithException(error) }

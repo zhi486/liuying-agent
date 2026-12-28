@@ -1,7 +1,7 @@
 .welcome {
   display: flex;
   flex-direction: column;
-  justify-content: flex-end;
+  justify-content: flex-start;
   width: min(100%, 38rem);
   min-height: 0;
   margin-inline: auto;
@@ -10,26 +10,14 @@
   color: var(--agent-text);
 }
 
-.intro {
-  margin-bottom: auto;
-}
-
 .intro h1 {
   max-width: 15ch;
   margin: 0;
-  font-size: 1.65rem;
+  font-size: 1.5rem;
   font-weight: 650;
   line-height: 1.3;
   letter-spacing: 0;
   text-wrap: balance;
-}
-
-.intro p {
-  max-width: 32ch;
-  margin: var(--space-2) 0 0;
-  color: var(--agent-text-muted);
-  font-size: 0.78rem;
-  line-height: 1.6;
 }
 
 .prompts {
@@ -40,14 +28,14 @@
 .prompts > button {
   display: grid;
   width: 100%;
-  min-height: max(44px, 3.4rem);
+  min-height: 48px;
   grid-template-columns: 1.5rem minmax(0, 1fr) 1.1rem;
   align-items: center;
   gap: var(--space-3);
   padding: var(--space-3);
-  border: 1px solid var(--agent-line);
-  border-radius: var(--radius-card);
-  background: var(--agent-raised);
+  border: 1px solid transparent;
+  border-radius: var(--radius-row);
+  background: var(--brand-selection-fill);
   color: var(--agent-text);
   text-align: left;
   cursor: pointer;
@@ -74,16 +62,10 @@
 }
 
 .promptCopy strong {
-  font-size: 0.85rem;
+  font-size: 0.94rem;
   font-weight: 600;
   line-height: 1.4;
   overflow-wrap: anywhere;
-}
-
-.promptCopy small {
-  color: var(--agent-text-muted);
-  font-size: 0.68rem;
-  line-height: 1.4;
 }
 
 .promptArrow {
@@ -92,8 +74,20 @@
 
 .statuses {
   display: flex;
+  margin-top: auto;
   flex-wrap: wrap;
   gap: var(--space-2) var(--space-4);
+}
+
+@media (max-width: 959px) {
+  .statuses[data-routine='true'] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 
 .status {
@@ -135,17 +129,9 @@
     font-size: 1.25rem;
   }
 
-  .intro p {
-    display: none;
-  }
-
   .prompts > button {
-    min-height: 44px;
+    min-height: 48px;
     padding-block: var(--space-2);
-  }
-
-  .promptCopy small {
-    display: none;
   }
 }
 
@@ -173,7 +159,7 @@
 
 @container (max-height: 170px) {
   .prompts {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--space-1);
   }
 
@@ -202,7 +188,7 @@
   }
 
   .prompts {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .prompts > button {
@@ -212,5 +198,11 @@
 
   .promptIcon {
     grid-column: 1 / -1;
+  }
+}
+
+@media (min-height: 680px) {
+  .welcome {
+    padding-top: clamp(2.75rem, 9dvh, 4.5rem);
   }
 }

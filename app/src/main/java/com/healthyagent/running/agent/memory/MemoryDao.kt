@@ -134,14 +134,20 @@ interface MemoryDao {
     @Query("UPDATE agent_memories SET content = :content, updatedAtMillis = :now, version = version + 1, deletedAtMillis = :deletedAt WHERE ownerId = :ownerId AND id = :id AND version = :version AND deletedAtMillis IS NULL")
     suspend fun change(ownerId: String, id: String, version: Int, content: String?, now: Long, deletedAt: Long?): Int
 
+    @Query("SELECT * FROM agent_memories WHERE ownerId = :ownerId AND id IN (:ids)")
+    suspend fun findSelected(ownerId: String, ids: List<String>): List<MemoryEntity>
+
     /** 只做本机预览；真正发送前必须再次验证同一组版本，不能把预览当作上传许可。 */
     @Transaction
     suspend fun selected(ownerId: String, refs: List<MemoryRef>): MemoryPreview {
         require(ownerId.isNotBlank() && refs.size in 1..5 && refs.map { it.id }.distinct().size == refs.size)
-        return MemoryPreview(refs.map { ref ->
+        refs.forEach { ref ->
             MemoryCommands.id(ref.id)
             require(ref.version > 0)
-            val row = find(ownerId, ref.id) ?: throw MemoryConflict()
+        }
+        val rows = findSelected(ownerId, refs.map { it.id }).associateBy { it.id }
+        return MemoryPreview(refs.map { ref ->
+            val row = rows[ref.id] ?: throw MemoryConflict()
             if (row.deletedAtMillis != null || row.content == null || row.version != ref.version || row.source != "user_explicit") throw MemoryConflict()
             check(MemoryCommands.content(row.content) == row.content)
             row.record()

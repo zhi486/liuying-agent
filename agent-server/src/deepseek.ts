@@ -217,6 +217,7 @@ export function createDeepseekModel(options: {
             throw unavailable();
           const body = JSON.stringify({
             model: 'deepseek-flash',
+            ...(request.answerOnly ? { tool_choice: 'none' } : {}),
             thinking: { type: 'disabled' },
             stream: onTextDelta !== undefined,
             ...(onTextDelta ? { stream_options: { include_usage: true } } : {}),

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
+import { expectOpaqueTextContrast } from './helpers/text-contrast';
 
 const fixture = JSON.parse(
   readFileSync(new URL('../../contracts/v1/fixtures/valid/ready.json', import.meta.url), 'utf8'),
@@ -137,6 +138,31 @@ for (const theme of ['morning', 'night']) {
     await save.click();
     await expect(page.getByText(/保存失败，未确认完整写入/)).toBeVisible();
     const documentPanel = page.locator('section[aria-labelledby="memory-document-title"]');
+    for (const width of [320, 393]) {
+      for (const size of [16, 20]) {
+        await page.setViewportSize({ width, height: 800 });
+        await page.evaluate((size) => {
+          document.documentElement.style.fontSize = `${size}px`;
+        }, size);
+        await expectOpaqueTextContrast(documentPanel);
+      }
+    }
+    const entry = documentPanel.locator('ol > li').first();
+    const originalPadding = await entry.evaluate((element) => getComputedStyle(element).paddingTop);
+    const originalPanelPadding = await documentPanel.evaluate(
+      (element) => getComputedStyle(element).paddingTop,
+    );
+    await page.evaluate(() => document.documentElement.style.setProperty('--space-4', '23px'));
+    await expect(documentPanel).toHaveCSS('padding-top', '23px');
+    await expect(documentPanel).toHaveCSS('padding-bottom', '23px');
+    await expect(documentPanel).toHaveCSS('padding-left', '0px');
+    await expect(entry).toHaveCSS('padding-top', '23px');
+    await expect(entry).toHaveCSS('padding-bottom', '23px');
+    await expect(entry).toHaveCSS('padding-left', '0px');
+    await page.evaluate(() => document.documentElement.style.removeProperty('--space-4'));
+    await expect(documentPanel).toHaveCSS('padding-top', originalPanelPadding);
+    await expect(documentPanel).toHaveCSS('padding-bottom', originalPanelPadding);
+    await expect(entry).toHaveCSS('padding-top', originalPadding);
     await documentPanel.screenshot({ path: `build/memory-save-failed-${theme}.png` });
     await page.evaluate(() => Object.assign(window, { documentExportMode: 'saved' }));
     await save.click();

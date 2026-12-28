@@ -319,7 +319,8 @@ it('历史只读，恢复必须核对内容后确认并另存新版本', async (
   mount();
   await screen.findByText(current.content);
   fireEvent.click(screen.getByRole('button', { name: `版本历史：${current.content}` }));
-  fireEvent.click(await screen.findByRole('button', { name: '恢复版本 1' }));
+  fireEvent.click(await screen.findByLabelText('查看版本 1'));
+  fireEvent.click(screen.getByRole('button', { name: '恢复版本 1' }));
   expect(send.mock.calls.map(([name]) => name)).toEqual(['memory.list', 'memory.history']);
   expect(within(screen.getByRole('dialog')).getByText(old.content)).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: '取消恢复' }));
@@ -359,7 +360,8 @@ it.each(['冲突', '错误回执'])('恢复%s时保留确认内容，不假报�
   mount();
   await screen.findByText(current.content);
   fireEvent.click(screen.getByRole('button', { name: `版本历史：${current.content}` }));
-  fireEvent.click(await screen.findByRole('button', { name: '恢复版本 1' }));
+  fireEvent.click(await screen.findByLabelText('查看版本 1'));
+  fireEvent.click(screen.getByRole('button', { name: '恢复版本 1' }));
   fireEvent.click(screen.getByRole('button', { name: '确认恢复' }));
   await within(screen.getByRole('dialog')).findByRole('alert');
   expect(within(screen.getByRole('dialog')).getByText(old.content)).toBeVisible();

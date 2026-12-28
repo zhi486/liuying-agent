@@ -74,7 +74,7 @@ abstract class ConversationLifecycleDao {
     @Query("DELETE FROM agent_conversations WHERE id = :id")
     protected abstract suspend fun deleteConversation(id: String)
 
-    @Query("UPDATE agent_summary_requests SET conversationId = NULL, snapshotJson = NULL, sourceIdsJson = NULL, referencesJson = NULL, revision = revision + 1 WHERE conversationId = :id")
+    @Query("UPDATE agent_summary_requests SET conversationId = NULL, snapshotJson = NULL, sourceIdsJson = NULL, referencesJson = NULL, withdrawPending = attempted, revision = revision + 1 WHERE conversationId = :id")
     protected abstract suspend fun detachSummaryRequests(id: String)
 
     @Query("SELECT * FROM agent_conversation_cleanup WHERE origin = :origin AND ownerId = :ownerId AND deviceId = :deviceId AND credentialRef = :credentialRef AND pending = 1 ORDER BY atMillis, requestId")

@@ -11,6 +11,7 @@ val webUiOverride = providers.gradleProperty("webUiEnabled").orNull?.let { raw -
         ?: throw GradleException("webUiEnabled 只能是 true 或 false，实际为：$raw")
 }
 val frontendDir = rootProject.layout.projectDirectory.dir("frontend")
+val uiDemoAssets = providers.gradleProperty("uiDemoAssetsDir").orNull
 val generatedWebAssets = layout.buildDirectory.dir("generated/webAssets")
 val corepackExecutable = if (System.getProperty("os.name").startsWith("Windows")) {
     "corepack.cmd"
@@ -29,6 +30,7 @@ android {
         targetSdk = 34
         versionCode = 1
         versionName = "1.0.0"
+        buildConfigField("boolean", "UI_DEMO_ENABLED", "false")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -43,6 +45,8 @@ android {
             )
         }
         debug {
+            manifestPlaceholders["uiDemoEnabled"] = (uiDemoAssets != null).toString()
+            buildConfigField("boolean", "UI_DEMO_ENABLED", (uiDemoAssets != null).toString())
             isMinifyEnabled = false
             buildConfigField("boolean", "WEB_UI_ENABLED", (webUiOverride ?: true).toString())
         }
@@ -63,6 +67,7 @@ android {
     }
 
     sourceSets["main"].assets.srcDir(generatedWebAssets)
+    uiDemoAssets?.let { sourceSets["debug"].assets.srcDir(it) }
     sourceSets["test"].resources.srcDir(rootProject.file("contracts"))
 }
 

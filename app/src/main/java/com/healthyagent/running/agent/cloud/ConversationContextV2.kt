@@ -26,5 +26,26 @@ object ConversationContextV2 {
         return row
     }
 
+    /** 原生宿主确认近期回合与摘要覆盖互不重叠后，才生成发送用上下文。 */
+    internal fun fromCompleted(
+        recent: JsonObject,
+        recentIds: List<String>,
+        plan: ConversationSummaryPolicy.Plan,
+        completed: JsonObject,
+    ): JsonObject? {
+        ConversationContext.validate(recent)
+        val candidate = plan.candidate ?: return null
+        if (recentIds != plan.recentIds ||
+            recent.getValue("messages").jsonArray.size != recentIds.size * 2 ||
+            candidate.sourceIds.any { it in recentIds } ||
+            completed["fingerprint"] != JsonPrimitive(candidate.fingerprint) ||
+            completed["sourceIds"] != JsonArray(candidate.sourceIds.map(::JsonPrimitive))
+        ) return null
+        return validate(JsonObject(recent + mapOf(
+            "version" to JsonPrimitive("conversation_v2"),
+            "summary" to completed,
+        )))
+    }
+
     fun encode(value: JsonElement): String = validate(value).toString()
 }

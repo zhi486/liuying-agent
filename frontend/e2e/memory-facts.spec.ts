@@ -90,6 +90,7 @@ for (const theme of ['morning', 'night']) {
       { fixture, theme },
     );
     await page.goto('/#/memories');
+    await page.getByRole('button', { name: '管理授权' }).click();
     if (theme === 'night')
       await page.evaluate(() => {
         document.documentElement.style.fontSize = '20px';

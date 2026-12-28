@@ -27,10 +27,10 @@ export const input = () => ({
     },
   ],
 });
-export async function fixture(t: TestContext, path = ':memory:') {
+export async function fixture(t: TestContext, path = ':memory:', applyMcpDeadline = true) {
   let time = start;
   const now = () => time;
-  const database = openBudgetDatabase(path, now);
+  const database = openBudgetDatabase(path, now, applyMcpDeadline);
   let closed = false;
   const close = () => {
     if (!closed) {

@@ -1,5 +1,7 @@
 package com.healthyagent.running.agent.cloud
 
+import com.healthyagent.running.agent.memory.MemoryContextState
+
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -28,6 +30,7 @@ class CloudAgentServiceTest {
     private var summaryServer: okhttp3.mockwebserver.MockWebServer? = null
     private val identity = CloudTaskIdentity("https://agent.example.com", "owner", "device", "generation")
     private val memoryId = UUID.randomUUID().toString()
+    private val lookupIds = CopyOnWriteArrayList<String>()
     private val calls = CopyOnWriteArrayList<String>()
     private val purgeCalls = CopyOnWriteArrayList<Pair<CloudTaskIdentity, String>>()
     private var purgeResponse: suspend (CloudTaskIdentity, String) -> Unit = { _, _ -> }
@@ -40,10 +43,17 @@ class CloudAgentServiceTest {
     private var storedMemoryConsent: String? = null
     private val memoryConsent = com.healthyagent.running.agent.memory.MemoryToolConsent({ storedMemoryConsent }, { storedMemoryConsent = it })
     private var response: suspend (String) -> CloudTaskResponse = { view(if (it == "acknowledge") "acknowledged" else if (it == "withdraw") "withdrawn" else "available") }
+    private var summaryProtocolSupported = false
+    private var contextProbes = 0
     private val api = object : CloudTaskApi {
+        override suspend fun supportsConversationV2(identity: CloudTaskIdentity): Boolean {
+            contextProbes++
+            return summaryProtocolSupported
+        }
+        override suspend fun supportsSummaryGeneration(identity: CloudTaskIdentity) = summaryProtocolSupported
         override suspend fun submit(intent: CloudTaskIntent): CloudTaskResponse { submittedIntent = intent; calls += "submit"; return response("submit") }
         override suspend fun submitSelected(intent: CloudTaskIntent, memoryContext: JsonObject): CloudTaskResponse { selected = memoryContext; return submit(intent) }
-        override suspend fun find(identity: CloudTaskIdentity, requestId: String): CloudTaskResponse { calls += "find"; return response("find") }
+        override suspend fun find(identity: CloudTaskIdentity, requestId: String): CloudTaskResponse { lookupIds += requestId; calls += "find"; return response("find") }
         override suspend fun get(identity: CloudTaskIdentity, taskId: String): CloudTaskResponse { calls += "get"; return response("get") }
         override suspend fun control(identity: CloudTaskIdentity, taskId: String, action: String): CloudTaskResponse { calls += action; return response(action) }
         override suspend fun purge(identity: CloudTaskIdentity, requestId: String) {
@@ -531,26 +541,99 @@ class CloudAgentServiceTest {
 
     @Test fun 实际摘要工厂正文接纳后重开Room不再请求() = verifySummaryLoopback(false)
 
-    private fun verifySummaryLoopback(renewConsent: Boolean) = runBlocking {
-        val arguments = androidx.test.platform.app.InstrumentationRegistry.getArguments()
-        val port = arguments.getString("summaryPort")
-        org.junit.Assume.assumeTrue("仅由隔离跨进程验收运行器提供参数", port != null)
-        require(port!!.toInt() in 1..65535)
+    /** 驱动在就绪后强停隔离进程，保留同一回环服务和数据库再执行恢复阶段。 */
+    @Test fun 摘要回执丢失跨进程恢复后撤权保留单笔用量() = runBlocking {
+        val args = androidx.test.platform.app.InstrumentationRegistry.getArguments()
+        val phase = args.getString("summaryPhase")
+        org.junit.Assume.assumeTrue("仅限双阶段回环验收", phase in setOf("seed", "recover"))
+        val run = UUID.fromString(requireNotNull(args.getString("summaryRun"))).toString()
+        val proof = context.getSharedPreferences(run, Context.MODE_PRIVATE)
+        val file = File(context.noBackupFilesDir, "$run.db")
+        assertEquals(phase == "recover", file.exists())
         database.close()
-        val file = File(context.noBackupFilesDir, "summary-network-recovery-" + UUID.randomUUID() + ".db")
-        fun openSummaryDatabase() = Room.databaseBuilder(context, AgentDatabase::class.java, file.absolutePath).build()
-        database = openSummaryDatabase()
+        database = Room.databaseBuilder(context, AgentDatabase::class.java, file.absolutePath).build()
+        val target = identity.copy(origin = "https://127.0.0.1:" + requireNotNull(args.getString("summaryPort")).toInt())
+        activeIdentity = target
+        val consent = CloudChatConsent.create(File(context.noBackupFilesDir, "$run.json"), "conversation-summary")
+        val methods = CopyOnWriteArrayList<String>()
+        summaryProtocolSupported = true
+        val host = CloudAgentService(database, { activeIdentity }, { api }, scope, now = { clock },
+            chatConsent = chatConsent, memoryConsent = memoryConsent, summaryConsent = consent,
+            summaryContextAllowed = consent::enabled, summaryGenerationAllowed = consent::enabled,
+            summaryCredentials = CloudCredentialSource { CloudDeviceBearer("lyd_" + "a".repeat(64)) },
+            summaryCalls = loopbackCalls(args, target, methods, false))
+        suspend fun authorize(enabled: Boolean) {
+            val result = data(host.handle("cloud.summaryConsent", buildJsonObject {
+                put("identityToken", consent.identityToken(target)); put("enabled", enabled)
+            }))
+            assertEquals(enabled, result.getValue("summaryAuthorized").jsonPrimitive.boolean)
+        }
+        suspend fun usage(pending: Long, input: Long, output: Long) {
+            val totals = data(host.handle("cloud.list", json("{}"))).getValue("summaryUsage").jsonObject
+            assertEquals(1L, totals.getValue("requests").jsonPrimitive.long)
+            assertEquals(pending, totals.getValue("pending").jsonPrimitive.long)
+            assertEquals(input, totals.getValue("inputTokens").jsonPrimitive.long)
+            assertEquals(output, totals.getValue("outputTokens").jsonPrimitive.long)
+        }
+        val pid = android.os.Process.myPid()
+        val dao = database.conversationSummaryRequestDao()
+        if (phase == "seed") {
+            authorize(true)
+            host.setMcpForeground(true)
+            response = { action -> view(if (action == "acknowledge") "acknowledged" else "available").copy(id = submittedIntent!!.clientRequestId) }
+            val conversation = data(host.handle("cloud.newConversation", json("{}"))).getValue("conversationId").jsonPrimitive.content
+            repeat(5) {
+                clock++
+                confirm(host, prepareIn(host, conversation))
+                idle(host)
+            }
+            withTimeout(15000) { while (methods.isEmpty()) delay(30); scope.coroutineContext.job.children.toList().joinAll() }
+            val request = host.summaryRecoveryRows().single().requestId
+            assertEquals(listOf("POST /v1/agent/summaries"), methods.toList())
+            usage(1, 0, 0)
+            assertTrue(proof.edit().putInt("pid", pid).putString("request", request).commit())
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendStatus(2, android.os.Bundle().apply {
+                putString("stream", "SUMMARY_READY pid=$pid request=$request\n")
+            })
+            delay(180000)
+            fail("驱动未结束种子进程")
+        } else {
+            assertNotEquals(proof.getInt("pid", pid), pid)
+            assertTrue(consent.enabled(target))
+            usage(1, 0, 0)
+            val request = requireNotNull(proof.getString("request", null))
+            host.setMcpForeground(true)
+            withTimeout(15000) { while (!requireNotNull(dao.find(request)).remoteFinished) delay(30) }
+            val row = requireNotNull(dao.find(request))
+            assertEquals("跨进程合成摘要", ConversationSummaryProtocol.decode(requireNotNull(row.snapshotJson)).summary)
+            assertEquals("跨进程合成摘要", host.readRequestSummary(requireNotNull(row.conversationId)))
+            usage(0, 7, 2)
+            authorize(false)
+            assertNull(dao.find(request)!!.snapshotJson)
+            withTimeout(15000) { while (requireNotNull(dao.find(request)).withdrawPending) delay(30) }
+            authorize(true)
+            assertTrue(host.summaryRecoveryRows().isEmpty())
+            assertNull(host.readRequestSummary(requireNotNull(row.conversationId)))
+            assertNull(dao.find(request)!!.snapshotJson)
+            assertEquals(listOf("GET /v1/agent/summaries/$request", "POST /v1/agent/summaries/$request/withdraw"), methods.toList())
+            assertTrue(calls.isEmpty())
+            usage(0, 7, 2)
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendStatus(2, android.os.Bundle().apply {
+                putString("stream", "SUMMARY_RECOVERED previous=${proof.getInt("pid", -1)} current=$pid request=$request usage=7+2\n")
+            })
+        }
+    }
+
+
+    private fun loopbackCalls(arguments: android.os.Bundle, identity: CloudTaskIdentity,
+        networkMethods: CopyOnWriteArrayList<String>, renewConsent: Boolean): okhttp3.Call.Factory {
         val pem = String(android.util.Base64.decode(requireNotNull(arguments.getString("summaryCertificate")), android.util.Base64.NO_WRAP), Charsets.UTF_8)
         val certificate = java.security.cert.CertificateFactory.getInstance("X.509")
             .generateCertificate(pem.byteInputStream()) as java.security.cert.X509Certificate
         val tls = okhttp3.tls.HandshakeCertificates.Builder().addTrustedCertificate(certificate).build()
-        val identity = this@CloudAgentServiceTest.identity.copy(origin = "https://127.0.0.1:" + port)
-        activeIdentity = identity
-        val networkMethods = CopyOnWriteArrayList<String>()
-        val client = ConversationSummaryHttpClient(CloudCredentialSource { CloudDeviceBearer("lyd_" + "a".repeat(64)) },
-            CloudTaskHttpClient.clientBuilder().sslSocketFactory(tls.sslSocketFactory(), tls.trustManager)
+        return CloudTaskHttpClient.clientBuilder().sslSocketFactory(tls.sslSocketFactory(), tls.trustManager)
                 .addNetworkInterceptor { chain ->
-                    networkMethods += chain.request().method
+                    networkMethods += chain.request().method + " " + chain.request().url.encodedPath
                     chain.proceed(chain.request())
                 }
                 .eventListener(object : okhttp3.EventListener() {
@@ -561,7 +644,23 @@ class CloudAgentServiceTest {
                         }
                     }
                 })
-                .callTimeout(5, java.util.concurrent.TimeUnit.SECONDS).build())
+                .callTimeout(5, java.util.concurrent.TimeUnit.SECONDS).build()
+    }
+
+    private fun verifySummaryLoopback(renewConsent: Boolean) = runBlocking {
+        val arguments = androidx.test.platform.app.InstrumentationRegistry.getArguments()
+        val port = arguments.getString("summaryPort")
+        org.junit.Assume.assumeTrue("仅由隔离跨进程验收运行器提供参数", port != null)
+        require(port!!.toInt() in 1..65535)
+        database.close()
+        val file = File(context.noBackupFilesDir, "summary-network-recovery-" + UUID.randomUUID() + ".db")
+        fun openSummaryDatabase() = Room.databaseBuilder(context, AgentDatabase::class.java, file.absolutePath).build()
+        database = openSummaryDatabase()
+        val identity = this@CloudAgentServiceTest.identity.copy(origin = "https://127.0.0.1:" + port)
+        activeIdentity = identity
+        val networkMethods = CopyOnWriteArrayList<String>()
+        val client = ConversationSummaryHttpClient(CloudCredentialSource { CloudDeviceBearer("lyd_" + "a".repeat(64)) },
+            loopbackCalls(arguments, identity, networkMethods, renewConsent))
         response = { action -> view(if (action == "acknowledge") "acknowledged" else "available").copy(id = submittedIntent!!.clientRequestId) }
         val host = service()
         val conversation = data(host.handle("cloud.newConversation", json("{}"))).getValue("conversationId").jsonPrimitive.content
@@ -592,8 +691,54 @@ class CloudAgentServiceTest {
         assertEquals(saved, database.conversationSummaryRequestDao().find(request))
         assertFalse(ConversationSummaryExecutor(service(), client).execute(conversation, request, 0))
         assertEquals(0, ConversationSummaryExecutor(service(), client).recoverOnce())
-        assertEquals(listOf("POST", "GET"), networkMethods.toList())
+        assertEquals(listOf("POST /v1/agent/summaries", "GET /v1/agent/summaries/$request"), networkMethods.toList())
         assertEquals(before, calls.count { it == "submit" })
+    }
+
+    @Test fun 摘要撤回断连后重试原请求并保留用量() = runBlocking {
+        val cert = okhttp3.tls.HeldCertificate.Builder().addSubjectAlternativeName("127.0.0.1").build()
+        val serverTls = okhttp3.tls.HandshakeCertificates.Builder().heldCertificate(cert).build()
+        val clientTls = okhttp3.tls.HandshakeCertificates.Builder().addTrustedCertificate(cert.certificate).build()
+        val server = okhttp3.mockwebserver.MockWebServer().also { summaryServer = it }
+        server.useHttps(serverTls.sslSocketFactory(), false)
+        server.start(java.net.InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)), 0)
+        val identity = this@CloudAgentServiceTest.identity.copy(origin = "https://127.0.0.1:${server.port}")
+        activeIdentity = identity
+        val conversation = database.conversationDao().create(identity, 1)
+        val turns = (1..5).map { ConversationSummaryPolicy.Turn(UUID.randomUUID().toString(), "合成问题", "合成回答", MemoryContextState()) }
+        val candidate = requireNotNull(ConversationSummaryPolicy.plan(
+            ConversationSummaryPolicy.Scope(identity, conversation.id, "chat", null), turns, emptySet()).candidate)
+        val id = UUID.randomUUID().toString()
+        val dao = database.conversationSummaryRequestDao()
+        assertTrue(dao.prepare(identity, conversation.id, id, candidate, 2))
+        assertEquals(ConversationSummaryProtocol.Action.SUBMIT, dao.next(identity, id, 0, candidate)!!.action)
+        assertTrue(dao.receive(identity, id, 1, candidate.fingerprint, candidate,
+            ConversationSummaryProtocol.Result.Completed("已生成的合成摘要", ConversationSummaryProtocol.Usage(7, 2))))
+        database.conversationLifecycleDao().delete(identity, conversation.id, 3)
+        val client = ConversationSummaryHttpClient(CloudCredentialSource { CloudDeviceBearer("lyd_" + "a".repeat(64)) },
+            CloudTaskHttpClient.clientBuilder().sslSocketFactory(clientTls.sslSocketFactory(), clientTls.trustManager)
+                .callTimeout(3, java.util.concurrent.TimeUnit.SECONDS).build())
+        val executor = ConversationSummaryExecutor(service(), client)
+        server.enqueue(okhttp3.mockwebserver.MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AFTER_REQUEST))
+        assertEquals(0, executor.recoverOnce())
+        assertTrue(dao.find(id)!!.withdrawPending)
+        val receipt = """{"version":"summary_v1","purpose":"conversation_summary","requestId":"$id","fingerprint":"${candidate.fingerprint}","state":"withdrawn","remoteFinished":true,"summary":null,"cost":"usage","usage":{"inputTokens":7,"outputTokens":2}}"""
+        server.enqueue(okhttp3.mockwebserver.MockResponse().setHeader("Content-Type", "application/json").setBody(receipt))
+        assertEquals(1, ConversationSummaryExecutor(service(), client).recoverOnce())
+        repeat(2) {
+            val request = requireNotNull(server.takeRequest(2, java.util.concurrent.TimeUnit.SECONDS))
+            assertEquals("POST", request.method)
+            assertEquals("/v1/agent/summaries/$id/withdraw", request.path)
+            assertEquals(candidate.fingerprint, request.getHeader("X-Agent-Summary-Fingerprint"))
+            assertEquals(0L, request.bodySize)
+        }
+        val saved = requireNotNull(dao.find(id))
+        assertFalse(saved.withdrawPending)
+        assertNull(saved.snapshotJson)
+        assertEquals(7L, saved.inputTokens)
+        assertEquals(2L, saved.outputTokens)
+        assertEquals(0, ConversationSummaryExecutor(service(), client).recoverOnce())
+        assertEquals(2, server.requestCount)
     }
 
     @Test fun 网络摘要回执撤回未结束阻挡替代且重授权拒绝正文() = runBlocking {
@@ -711,6 +856,130 @@ class CloudAgentServiceTest {
         assertEquals(before, calls.count { it == "submit" })
     }
 
+    @Test fun 聊天结束后自动摘要只领取一次且保留待确认用量() = runBlocking {
+        summaryProtocolSupported = true
+        response = { action ->
+            view(if (action == "acknowledge") "acknowledged" else "available").copy(id = submittedIntent!!.clientRequestId)
+        }
+        val attempts = java.util.concurrent.atomic.AtomicInteger()
+        val host = CloudAgentService(database, { activeIdentity }, { api }, scope, now = { clock },
+            chatConsent = chatConsent, memoryConsent = memoryConsent,
+            summaryCredentials = CloudCredentialSource {
+                attempts.incrementAndGet()
+                throw CloudTaskFailure("credential_unavailable")
+            },
+            summaryGenerationAllowed = { true })
+        host.setMcpForeground(true)
+        val conversation = data(host.handle("cloud.newConversation", json("{}")))
+            .getValue("conversationId").jsonPrimitive.content
+        repeat(5) {
+            clock++
+            assertTrue(confirm(host, prepareIn(host, conversation)) is CommandOutcome.AcceptedWithData)
+            idle(host)
+        }
+        withTimeout(10000) {
+            while (attempts.get() == 0) delay(20)
+        }
+        val candidate = requireNotNull(host.summaryCandidate(conversation)?.candidate)
+        val row = host.summaryRecoveryRows().single()
+        assertEquals(candidate.fingerprint, row.fingerprint)
+        assertEquals(conversation, row.conversationId)
+        assertTrue(row.attempted)
+        assertFalse(host.prepareSummaryRequest(conversation, UUID.randomUUID().toString()))
+        assertEquals(1, attempts.get())
+        val usage = data(host.handle("cloud.list", json("{}"))).getValue("summaryUsage").jsonObject
+        assertEquals(1L, usage.getValue("requests").jsonPrimitive.long)
+        assertEquals(1L, usage.getValue("pending").jsonPrimitive.long)
+    }
+
+    @Test fun summaryAssemblyProbe() = runBlocking {
+        val host = service()
+        val id = database.conversationDao().create(identity, clock).id
+        val dao = database.cloudIntentDao()
+        val requests = (1..60).map { index ->
+            val intent = CloudTaskIntent.confirm(identity, "合成问题$index", true, ++clock).copy(
+                conversationId = id,
+                conversationJson = """{"version":"conversation_v1","id":"$id","approved":true,"messages":[]}""")
+            dao.save(intent)
+            database.memoryContextDependenciesDao().save(MemoryContextState().row(intent.clientRequestId))
+            dao.claimSubmission(identity, intent.clientRequestId, clock)
+            dao.accept(identity, intent.clientRequestId, view().copy(id = UUID.randomUUID().toString()))
+            intent.clientRequestId
+        }
+        val plan = requireNotNull(host.summaryCandidate(id))
+        assertEquals(requests.takeLast(4), plan.recentIds)
+        val candidate = requireNotNull(plan.candidate)
+        assertEquals(requests.dropLast(4).takeLast(8), candidate.sourceIds)
+        val request = UUID.randomUUID().toString()
+        assertTrue(host.prepareSummaryRequest(id, request))
+        assertEquals(ConversationSummaryProtocol.Action.SUBMIT, host.nextSummaryRequest(id, request, 0)!!.action)
+        assertTrue(host.receiveSummaryRequest(id, request, 1, candidate.fingerprint,
+            ConversationSummaryProtocol.Result.Completed("合成摘要", ConversationSummaryProtocol.Usage(7, 2))))
+        repeat(10) { round ->
+            val start = System.nanoTime()
+            val snapshot = host.summaryCandidate(id)
+            val middle = System.nanoTime()
+            val context = requireNotNull(host.prepareSummaryConversation(identity, id))
+            val end = System.nanoTime()
+            assertEquals(plan.recentIds, requireNotNull(snapshot).recentIds)
+            assertEquals(plan.uncoveredIds, snapshot.uncoveredIds)
+            val rebuilt = requireNotNull(snapshot.candidate)
+            assertEquals(candidate.fingerprint, rebuilt.fingerprint)
+            assertEquals(candidate.sources, rebuilt.sources)
+            assertEquals(candidate.dependencies, rebuilt.dependencies)
+            assertEquals(plan.recentIds, context.recentIds)
+            assertEquals("合成摘要", context.value.getValue("summary").jsonObject.getValue("text").jsonPrimitive.content)
+            assertEquals((57..60).map { "合成问题$it" }, context.value.getValue("messages").jsonArray
+                .chunked(2).map { it.first().jsonObject.getValue("text").jsonPrimitive.content })
+            android.util.Log.i("SummaryPerf", "round=$round plan=${(middle-start)/1000} context=${(end-middle)/1000}")
+        }
+        assertTrue(calls.isEmpty())
+    }
+
+    @Test fun 历史摘要须单次确认并在撤权后拒绝派发() = runBlocking {
+        response = { action ->
+            view(if (action == "acknowledge") "acknowledged" else "available").copy(id = submittedIntent!!.clientRequestId)
+        }
+        var allowed = true
+        summaryProtocolSupported = true
+        val host = CloudAgentService(database, { activeIdentity }, { api }, scope, now = { clock },
+            chatConsent = chatConsent, memoryConsent = memoryConsent, summaryContextAllowed = { allowed })
+        val conversation = data(host.handle("cloud.newConversation", json("{}")))
+            .getValue("conversationId").jsonPrimitive.content
+        repeat(5) {
+            clock++
+            assertTrue(confirm(host, prepareIn(host, conversation)) is CommandOutcome.AcceptedWithData)
+            idle(host)
+        }
+        assertEquals(0, contextProbes)
+        val candidate = requireNotNull(host.summaryCandidate(conversation)?.candidate)
+        val request = UUID.randomUUID().toString()
+        assertTrue(host.prepareSummaryRequest(conversation, request))
+        assertEquals(ConversationSummaryProtocol.Action.SUBMIT, host.nextSummaryRequest(conversation, request, 0)!!.action)
+        assertTrue(host.receiveSummaryRequest(conversation, request, 1, candidate.fingerprint,
+            ConversationSummaryProtocol.Result.Completed("合成摘要", ConversationSummaryProtocol.Usage(7, 2))))
+        val before = calls.count { it == "submit" }
+        suspend fun preview(): JsonObject = data(host.handle("cloud.prepare",
+            json("""{"prompt":"请继续","memoryRefs":[],"conversationId":"$conversation"}""")))
+        val direct = preview()
+        assertEquals(1, contextProbes)
+        val expected = direct.getValue("conversation").jsonObject
+        assertEquals("conversation_v2", expected.getValue("version").jsonPrimitive.content)
+        assertEquals("合成摘要", expected.getValue("summary").jsonObject.getValue("text").jsonPrimitive.content)
+        val token = direct.getValue("token").jsonPrimitive.content
+        assertFalse(host.handle("cloud.send", json("""{"token":"$token"}""")) is CommandOutcome.AcceptedWithData)
+        val revoked = preview().getValue("token").jsonPrimitive.content
+        allowed = false
+        assertFalse(confirm(host, revoked) is CommandOutcome.AcceptedWithData)
+        assertEquals(before, calls.count { it == "submit" })
+        allowed = true
+        val approved = preview().getValue("token").jsonPrimitive.content
+        assertTrue(confirm(host, approved) is CommandOutcome.AcceptedWithData)
+        idle(host)
+        assertEquals(before + 1, calls.count { it == "submit" })
+        assertEquals(expected, submittedIntent!!.submission().getValue("conversation"))
+    }
+
     @Test fun 请求账本摘要读取复核授权及记忆变化且清除后不复活() = runBlocking {
         response = { action -> view(if (action == "acknowledge") "acknowledged" else "available").copy(id = submittedIntent!!.clientRequestId) }
         val host = service()
@@ -732,6 +1001,10 @@ class CloudAgentServiceTest {
             assertTrue(host.receiveSummaryRequest(conversation, request, 1, candidate.fingerprint,
                 ConversationSummaryProtocol.Result.Completed("账本合成摘要", ConversationSummaryProtocol.Usage(7, 2))))
             assertEquals("账本合成摘要", service().readRequestSummary(conversation))
+            val context = requireNotNull(service().prepareSummaryConversation(identity, conversation))
+            assertEquals("conversation_v2", context.value.getValue("version").jsonPrimitive.content)
+            assertEquals(request, context.value.getValue("summary").jsonObject.getValue("requestId").jsonPrimitive.content)
+            assertEquals(candidate.dependencies, context.dependencies.refs)
             return request
         }
         suspend fun cleared(request: String) {
@@ -1077,6 +1350,53 @@ class CloudAgentServiceTest {
         assertTrue(calls.isEmpty())
         assertFalse(intent.memoryRefsJson!!.contains("喜欢晚跑"))
     }
+
+    @Test fun recoverConversationAcrossProcesses() = runBlocking<Unit> {
+        val args = androidx.test.platform.app.InstrumentationRegistry.getArguments()
+        val phase = args.getString("chatPhase")
+        org.junit.Assume.assumeTrue("仅供模拟器跨进程验收", phase == "seed" || phase == "recover")
+        check(android.os.Build.HARDWARE in setOf("ranchu", "goldfish"))
+        val run = UUID.fromString(requireNotNull(args.getString("chatRun")))
+        val file = File(context.noBackupFilesDir, "chat-process-$run.db")
+        val proof = File(context.noBackupFilesDir, "chat-process-$run.txt")
+        assertEquals(phase == "recover", file.exists())
+        database.close()
+        database = Room.databaseBuilder(context, AgentDatabase::class.java, file.absolutePath).build()
+        val service = service()
+        val pid = android.os.Process.myPid()
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendStatus(2, android.os.Bundle().apply {
+            putString("stream", "chatPhase=$phase pid=$pid\n")
+        })
+        if (phase == "seed") {
+            val id = data(service.handle("cloud.newConversation", json("{}"))).getValue("conversationId").jsonPrimitive.content
+            val preview = data(service.handle("cloud.prepare", json("""{"prompt":"今晚怎么跑","memoryRefs":[],"conversationId":"$id"}""")))
+            val token = preview.getValue("token").jsonPrimitive.content
+            response = { throw CloudTaskFailure("network_unavailable") }
+            assertTrue(confirm(service, token) is CommandOutcome.AcceptedWithData)
+            idle(service)
+            assertEquals(listOf("submit"), calls.toList())
+            assertEquals(token, submittedIntent!!.clientRequestId)
+            proof.writeText("$pid\n$id\n$token")
+        } else {
+            val (previous, id, token) = proof.readLines()
+            assertNotEquals(previous.toInt(), pid)
+            data(service.handle("cloud.selectConversation", json("""{"conversationId":"$id"}""")))
+            assertTrue(calls.isEmpty())
+            data(service.handle("cloud.recover", json("""{"requestId":"$token"}""")))
+            idle(service)
+            assertEquals(listOf(token), lookupIds.toList())
+            assertEquals(listOf("find", "acknowledge"), calls.toList())
+            val next = data(service.handle("cloud.prepare", json("""{"prompt":"那明天呢","memoryRefs":[],"conversationId":"$id"}""")))
+            val history = next.getValue("conversation").jsonObject.getValue("messages").jsonArray
+            assertEquals(listOf("今晚怎么跑", "记得你喜欢晚跑，我们轻松一点。"),
+                history.map { it.jsonObject.getValue("text").jsonPrimitive.content })
+            assertFalse("submit" in calls)
+            database.close()
+            android.database.sqlite.SQLiteDatabase.deleteDatabase(file)
+            proof.delete()
+        }
+    }
+
 
     @Test fun POST失联后新服务恢复只查询原任务() = runBlocking {
         val service = service()

@@ -17,10 +17,7 @@ export function useChatDrawer(open: boolean, setOpen: (open: boolean) => void) {
   useLayoutEffect(() => {
     const root = document.documentElement;
     const update = () => {
-      width.current = Math.min(
-        window.innerWidth * 0.86,
-        parseFloat(getComputedStyle(root).fontSize) * 21,
-      );
+      width.current = Math.min(window.innerWidth, parseFloat(getComputedStyle(root).fontSize) * 34);
       const x = Math.max(0, Math.min(width.current, offset ?? (open ? width.current : 0)));
       root.style.setProperty('--chat-drawer-width', `${width.current}px`);
       root.style.setProperty('--chat-drawer-x', `${x}px`);

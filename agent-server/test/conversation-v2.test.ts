@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { parseConversationV2, conversationV2Messages } from '../src/conversation-v2.ts';
 import { parseConversation } from '../src/conversation.ts';
 import { createDeepseekModel } from '../src/deepseek.ts';
+import { parseHttpRequest } from '../src/agent-http.ts';
 import { runAgent } from '../src/loop.ts';
 import { Tokenizer } from '@huggingface/tokenizers';
 import { createInputTokenCounter } from '../src/token-count/counter.ts';
@@ -27,10 +28,8 @@ test('摘要中的权限声明不能让模型返回的未授权工具通过正�
         usage: { prompt_tokens: 7, completion_tokens: 2, total_tokens: 9 } });
     } });
   const result = await runAgent({ taskId: 'synthetic_v2', prompt: '继续',
-    consent: { cloudProcessing: true, runSummaries: false }, summaries: [] }, {
-    // 仅测试注入未挂载的上下文转换，生产任务仍不接收 v2。
-    model: { generate: (request, signal) => model.generate({ ...request,
-      messages: [...conversationV2Messages(sample), ...request.messages] }, signal) },
+    consent: { cloudProcessing: true, runSummaries: false }, summaries: [], conversation: sample }, {
+    model,
     budget: { reserve: async request => ({ reservationId: request.requestId }),
       settle: async (_id, value) => {
         settlements++;
@@ -116,4 +115,15 @@ test('假HTTP模型请求保留摘要资料角色且不增加工具', async () =
   assert.equal(renderInputPrompt(counted), reference.prompt);
   assert.equal(measured, reference.inputTokens);
   assert.equal(tokenIdsHash(tokenizer.encode(reference.prompt, { add_special_tokens: false }).ids), reference.tokenIdsSha256);
+});
+
+test('HTTP 默认拒绝摘要，显式启用时才接收 conversation_v2', async () => {
+  const id = '11111111-1111-4111-8111-111111111111';
+  const request = () => new Request('https://agent.example/v1/agent/tasks', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ clientRequestId: id, localTaskId: id, prompt: '继续',
+      consent: { cloudProcessing: true, runSummaries: false }, summaries: [], conversation: sample }),
+  });
+  await assert.rejects(parseHttpRequest(request()), { code: 'invalid_request' });
+  assert.equal((await parseHttpRequest(request(), true)).kind, 'submit');
 });

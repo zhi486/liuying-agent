@@ -5,7 +5,6 @@ import com.healthyagent.running.agent.cloud.CloudTaskIntent
 import com.healthyagent.running.agent.cloud.CloudTaskReceipt
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.*
-import kotlinx.serialization.json.JsonObject
 
 /** 只供首次显式发送使用；恢复查询不启动此窗口，也不重新创建旧 SDK 交换。 */
 class McpTaskRunner internal constructor(
@@ -33,15 +32,26 @@ class McpTaskRunner internal constructor(
         require(ids.size in 1..8 && ids.distinct().size == ids.size)
         ids.forEach(McpManagementWire::id)
         return withTimeout(8000) {
-            val port = management(current)
-            val selected = ids.map { id ->
-                check()
-                val service = port.getService(current, id)
-                check()
-                service to configuration.status(McpPrivateSlot(current, id))
-            }
+            val selected = readSelection(current, management(current), ids, ::check)
             check()
             McpTaskSelection.capture(ids, selected)
+        }
+    }
+
+    // 每次重新读取授权，只并行两个只读请求。批次结束后按原顺序复核本机配置。
+    private suspend fun readSelection(current: CloudTaskIdentity, port: McpManagementApi,
+        ids: List<String>, validate: () -> Unit) = coroutineScope {
+        ids.chunked(2).flatMap { batch ->
+            val services = batch.map { id ->
+                async {
+                    validate()
+                    port.getService(current, id).also { validate() }
+                }
+            }.awaitAll()
+            batch.mapIndexed { index, id ->
+                validate()
+                services[index] to configuration.status(McpPrivateSlot(current, id))
+            }
         }
     }
 
@@ -50,7 +60,7 @@ class McpTaskRunner internal constructor(
         dispatch: suspend (() -> Unit) -> Unit = { it() },
         read: suspend (Boolean) -> Pair<CloudTaskIntent, CloudTaskReceipt>?,
     ) {
-        require(original.mcpTools() != null)
+        val ids = requireNotNull(original.mcpTools()).services.map { McpManagementWire.text(it, "serviceId") }
         val window = epoch.get()
         val current = original.identity
         fun checkWindow() {
@@ -58,26 +68,22 @@ class McpTaskRunner internal constructor(
                 throw McpTransportFailure("stale_configuration")
         }
         checkWindow()
-        // 手机时钟可能稍落后于云端；本机最多等三十秒，云端仍逐次执行原截止校验。
-        val remaining = (receipt.deadlineAtMillis - now()).coerceAtMost(30000)
+        // 手机时钟可能稍落后于云端；本机最多等待回执的原始时长，云端仍逐次执行原截止校验。
+        val taskDuration = receipt.deadlineAtMillis - receipt.acceptedAtMillis
+        val callTimeout = if (taskDuration == 60000L) 35000L else 25000L
+        val remaining = (receipt.deadlineAtMillis - now()).coerceAtMost(taskDuration)
         if (remaining <= 0) throw McpTransportFailure("stale_configuration")
         val client = api(current)
         var opened: McpTaskContext? = null
         try { withTimeout(remaining) { coroutineScope {
             val port = management(current)
-            suspend fun selected(): List<Pair<JsonObject, McpPrivateStatus>> = original.mcpTools()!!.services.map { reference ->
-                checkWindow()
-                val id = McpManagementWire.text(reference, "serviceId")
-                val service = port.getService(current, id)
-                checkWindow()
-                service to configuration.status(McpPrivateSlot(current, id))
-            }
+            suspend fun selected() = readSelection(current, port, ids, ::checkWindow)
             val context = McpTaskContext.capture(original, receipt, selected())
             opened = context
             fun checkPrivate() {
                 checkWindow()
-                original.mcpTools()!!.services.forEach { reference ->
-                    val scope = context.scope(McpManagementWire.text(reference, "serviceId"))
+                ids.forEach { id ->
+                    val scope = context.scope(id)
                     val saved = configuration.status(McpPrivateSlot(current, scope.serviceId))
                     if (!saved.configured || saved.generation != scope.generation || saved.endpoint != scope.endpoint.toString())
                         throw McpTransportFailure("stale_configuration")
@@ -163,6 +169,18 @@ class McpTaskRunner internal constructor(
                     checkPrivate()
                     if (delivery == null) { delay(100); continue }
                     delivery.validate(context)
+                    val exchangeStarted = nanoTime()
+                    val exchangeId = delivery.packet.exchangeId
+                    fun recordExchange(stage: String, code: String = "ok") {
+                        val elapsedMs = (nanoTime() - exchangeStarted) / 1_000_000
+                        runCatching {
+                            android.util.Log.i(
+                                "LiuyingCloud",
+                                "stage=mcp_exchange_$stage exchangeId=$exchangeId code=$code elapsedMs=$elapsedMs",
+                            )
+                        }
+                    }
+                    recordExchange("taken")
                     val invocation = delivery.invocation
                     fun checkApproval() {
                         if (invocation.mode == "confirm") {
@@ -181,12 +199,14 @@ class McpTaskRunner internal constructor(
                         Channel(invocation, exchange, nanoTime()).also { channels[invocation.invocationId] = it }
                     }
                     if (!channel.invocation.matches(invocation)) throw McpTransportFailure("invalid_response")
-                    val callRemaining = 25000 - (nanoTime() - channel.started) / 1_000_000
-                    if (callRemaining !in 1..25000) throw McpTransportFailure("limit_exceeded")
+                    val callRemaining = callTimeout - (nanoTime() - channel.started) / 1_000_000
+                    if (callRemaining !in 1..callTimeout) throw McpTransportFailure("limit_exceeded")
+                    recordExchange("https_started")
                     val reply = withTimeout(callRemaining) { channel.exchange.execute(delivery.packet) { send ->
                         dispatch { checkPrivate(); checkApproval(); send() }
                     } }
                     McpPhoneRequest.validateReply(invocation.scope, delivery.packet, reply)
+                    recordExchange("https_finished", if ("error" in reply) "error" else "ok")
                     channel.responseBytes += (reply["text"] as? kotlinx.serialization.json.JsonPrimitive)?.content
                         ?.toByteArray(Charsets.UTF_8)?.size ?: 0
                     if (channel.responseBytes > 262144) throw McpTransportFailure("limit_exceeded")
@@ -194,7 +214,9 @@ class McpTaskRunner internal constructor(
                     if ("error" in reply && !checkAuthority()) break
                     // exchange 已在实际 I/O 后重新查云权限；回执前复核本机，云 reply 再次鉴权。
                     if (!checkLocal()) break
+                    recordExchange("reply_started")
                     client.replyTaskExchange(context, delivery, reply)
+                    recordExchange("reply_acknowledged")
                 }
             } finally { watcher.cancelAndJoin() }
         } } } finally {

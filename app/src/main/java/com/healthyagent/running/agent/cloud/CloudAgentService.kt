@@ -40,8 +40,13 @@ class CloudAgentService(
     private val mcpRunner: com.healthyagent.running.agent.mcp.McpTaskRunner? = null,
     private val chatSpeech: com.healthyagent.running.speech.TtsEngine? = null,
     private val speechAllowed: () -> Boolean = { false },
+    summaryCredentials: CloudCredentialSource? = null,
+    private val summaryGenerationAllowed: (CloudTaskIdentity) -> Boolean = { false },
+    private val summaryContextAllowed: (CloudTaskIdentity) -> Boolean = { false },
+    private val summaryConsent: CloudChatConsent? = null,
+    summaryCalls: okhttp3.Call.Factory? = null,
 ) {
-    private data class ConversationContext(val value: JsonObject, val dependencies: MemoryContextState)
+    internal data class ConversationContext(val value: JsonObject, val dependencies: MemoryContextState, val recentIds: List<String>)
     private data class Prepared(val intent: CloudTaskIntent, val memories: List<MemoryRecord>, val memoryGrant: MemoryToolGrant?,
         val dependencies: MemoryContextState, val mcp: com.healthyagent.running.agent.mcp.McpTaskSelection? = null)
     private val gate = Mutex()
@@ -52,6 +57,29 @@ class CloudAgentService(
     @Volatile private var speechError: String? = null
 
     fun stopSpeech() { speechJob?.cancel() }
+    internal fun attachmentIdentity() = configuration()
+    internal suspend fun askAttachment(identity: CloudTaskIdentity, body: String, filename: String, question: String): String {
+        val conversations = database.conversationDao()
+        suspend fun current(): String? {
+            if (configuration() != identity) throw CloudTaskFailure("credential_unavailable")
+            val row = conversations.selected(identity)
+            require(row?.archivedAtMillis == null)
+            return row?.id
+        }
+        val target = gate.withLock { current() }
+        val answer = api(identity).askAttachment(identity, body)
+        gate.withLock {
+            database.withTransaction {
+                require(current() == target)
+                val time = now()
+                val id = target ?: conversations.create(identity, time).id
+                conversations.insertAttachment(AttachmentTurn(java.util.UUID.randomUUID().toString(),
+                    id, filename, question, answer, time))
+                conversations.touch(id, time)
+            }
+        }
+        return answer
+    }
     private var prepared: Prepared? = null
     private val jobs = ConcurrentHashMap<String, Job>()
     private val errors = ConcurrentHashMap<String, String>()
@@ -71,7 +99,66 @@ class CloudAgentService(
     suspend fun clearPreparation() = gate.withLock { prepared = null }
     fun closeConfiguration() { configurationRequest.value = false }
     @Volatile private var foreground = false
-    fun setMcpForeground(value: Boolean) { foreground = value; mcpRunner?.setForeground(value); if (!value) { stopSpeech(); closeStreams() } }
+    private val summaryExecutor = summaryCredentials?.let {
+        ConversationSummaryExecutor(this, ConversationSummaryHttpClient(it, summaryCalls))
+    }
+    private val summaryRecovery = summaryExecutor?.let { executor ->
+        SummaryRecoveryQueue(scope) { full -> executor.recoverOnce(withdrawalsOnly = !full) }
+    }
+
+    @Synchronized fun setMcpForeground(value: Boolean) {
+        val resumed = value && !foreground
+        foreground = value
+        mcpRunner?.setForeground(value)
+        if (!value) {
+            stopSpeech()
+            closeStreams()
+            summaryRecovery?.cancel()
+        } else if (resumed) startSummaryRecovery()
+    }
+
+    @Synchronized private fun startSummaryRecovery(full: Boolean = true) {
+        if (foreground) summaryRecovery?.request(full)
+    }
+
+    private suspend fun queueSummaryWithdrawals(identity: CloudTaskIdentity) =
+        database.conversationSummaryRequestDao().withdrawForIdentity(identity.origin, identity.ownerId, identity.deviceId, identity.credentialRef)
+
+    internal suspend fun pendingSummaryWithdrawals(): List<ConversationSummaryRequest> = gate.withLock {
+        val identity = configuration() ?: return@withLock emptyList()
+        if (summaryConsent?.enabled(identity) == false) queueSummaryWithdrawals(identity)
+        database.conversationSummaryRequestDao().pendingWithdrawals(identity.origin, identity.ownerId, identity.deviceId, identity.credentialRef)
+    }
+
+    internal suspend fun confirmSummaryWithdrawal(row: ConversationSummaryRequest, receipt: ConversationSummaryHttpClient.Receipt): Boolean =
+        gate.withLock {
+            if (configuration() != row.identity) return@withLock false
+            val result = receipt.result(row.requestId, row.fingerprint, null) as? ConversationSummaryProtocol.Result.Withdrawn
+                ?: return@withLock false
+            database.conversationSummaryRequestDao().confirmWithdrawal(row, result)
+        }
+
+    private suspend fun generateConversationSummary(identity: CloudTaskIdentity, id: String) {
+        val executor = summaryExecutor ?: return
+        if (!foreground || configuration() != identity || !summaryGenerationAllowed(identity)) return
+        try {
+            val conversationId = dao.find(identity, id)?.conversationId ?: return
+            val receipt = dao.receipt(identity, id) ?: return
+            if (receipt.status != "completed" || receipt.resultState !in setOf("available", "acknowledged") || receipt.resultJson == null) return
+            if (!api(identity).supportsSummaryGeneration(identity) || !foreground ||
+                configuration() != identity || !summaryGenerationAllowed(identity)) return
+            val requestId = java.util.UUID.randomUUID().toString()
+            if (prepareSummaryRequest(conversationId, requestId)) {
+                executor.execute(conversationId, requestId, 0) {
+                    foreground && configuration() == identity && summaryGenerationAllowed(identity)
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // 摘要失败不改变已完成的聊天回执，启动时只查询已派发的原请求。
+        }
+    }
     fun closeMcpWindows() { mcpRunner?.closeWindows() }
     fun closeStreams() { streamJobs.values.forEach { it.cancel() }; streams.clear(); changed() }
     private fun closeStream(id: String) { streamJobs[id]?.cancel(); streams.remove(id); changed() }
@@ -79,6 +166,7 @@ class CloudAgentService(
     suspend fun handle(name: String, body: JsonObject): CommandOutcome = withContext(Dispatchers.IO) {
         try {
             CloudAgentCommands.validate(name, body)
+            if (name == "cloud.summaryEstimates") return@withContext CommandOutcome.AcceptedWithData(summaryEstimates())
             val data = gate.withLock {
                 when (name) {
                     "cloud.configure" -> { stopSpeech(); closeStreams(); prepared = null; configurationRequest.value = true; buildJsonObject { put("opened", true) } }
@@ -91,7 +179,7 @@ class CloudAgentService(
                         val receipt = dao.receipt(identity, id) ?: throw IllegalArgumentException()
                         require(foreground && speechAllowed() && chatSpeech != null)
                         require(intent.pendingControl == null && receipt.confirmedControl != "withdraw" && receipt.resultState != "withdrawn")
-                        require(intent.conversationId == database.conversationDao().list(identity).singleOrNull { it.selected }?.id)
+                        require(intent.conversationId == database.conversationDao().selected(identity)?.id)
                         val text = receipt.resultJson?.let { Json.parseToJsonElement(it).jsonObject["answer"]?.jsonPrimitive?.content }
                         require(receipt.status == "completed" && !text.isNullOrBlank())
                         speechJob?.cancelAndJoin()
@@ -131,6 +219,17 @@ class CloudAgentService(
                         prepared = null
                         listing()
                     }
+                    "cloud.summaryConsent" -> {
+                        val identity = configuration() ?: throw CloudTaskFailure("credential_unavailable")
+                        requireNotNull(summaryConsent).set(identity, CloudAgentCommands.text(body, "identityToken"),
+                            body.getValue("enabled").jsonPrimitive.boolean)
+                        if (!body.getValue("enabled").jsonPrimitive.boolean) {
+                            queueSummaryWithdrawals(identity)
+                            startSummaryRecovery(full = false)
+                        }
+                        prepared = null
+                        listing()
+                    }
                     "cloud.newConversation", "cloud.selectConversation", "cloud.renameConversation" -> {
                         stopSpeech()
                         val identity = configuration() ?: throw CloudTaskFailure("credential_unavailable")
@@ -165,11 +264,13 @@ class CloudAgentService(
                             // 只做非阻塞检查点；空闲页由 SQLite 复用，不关闭共享库或强制 VACUUM。
                             runCatching { database.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(PASSIVE)").use { it.moveToFirst() } }
                             startCleanup(identity)
+                            startSummaryRecovery(full = false)
                         } else lifecycle.archive(identity, id, name == "cloud.archiveConversation", now())
                         listing()
                     }
                     "cloud.retryConversationCleanup" -> {
                         startCleanup(configuration() ?: throw CloudTaskFailure("credential_unavailable"))
+                        startSummaryRecovery()
                         listing()
                     }
                     "cloud.discard" -> { if (prepared?.intent?.clientRequestId == CloudAgentCommands.text(body, "token")) prepared = null; buildJsonObject { put("discarded", true) } }
@@ -229,7 +330,19 @@ class CloudAgentService(
         val summary = if (body.containsKey("runId")) readRun(CloudAgentCommands.text(body, "runId")) else null
         val withSummary = if (summary == null) withKnowledge else withKnowledge.copy(consentVersion = "selected_run_v1", runSummaryJson = summary.toString())
         val conversationId = body["conversationId"]?.jsonPrimitive?.content
-        val history = conversationId?.let { database.withTransaction { conversationContext(identity, it) } }
+        val history = conversationId?.let { id ->
+            val supported = summaryContextAllowed(identity) &&
+                database.conversationSummaryRequestDao().hasFinishedSnapshot(identity.origin, identity.ownerId,
+                    identity.deviceId, identity.credentialRef, id) &&
+                configuration() == identity && summaryContextAllowed(identity) &&
+                api(identity).supportsConversationV2(identity)
+            database.withTransaction {
+                val recent = conversationContext(identity, id)
+                if (supported && summaryContextAllowed(identity))
+                    summaryConversation(identity, id, preparedRecent = recent) ?: recent
+                else recent
+            }
+        }
         val withConversation = if (conversationId == null) withSummary else withSummary.copy(
             conversationId = conversationId,
             conversationJson = requireNotNull(history).value.toString(),
@@ -259,6 +372,8 @@ class CloudAgentService(
         prepared = null
         require(configuration() == selected.intent.identity && now() - selected.intent.consentedAtMillis in 0..120_000)
         if (selected.intent.conversationId != null) require(memoryConsent.current(selected.intent.identity) == selected.memoryGrant)
+        val usesSummary = selected.intent.conversation()?.get("version") == JsonPrimitive("conversation_v2")
+        if (usesSummary) require(!sustained && summaryContextAllowed(selected.intent.identity)) { "摘要需单次确认" }
         if (sustained) {
             require(chatConsent.enabled(selected.intent.identity)) { "持续授权未开启" }
             require(selected.intent.consentVersion in setOf("prompt_only_v1", "selected_knowledge_v1") && selected.intent.memoryRefs().isEmpty() &&
@@ -277,8 +392,8 @@ class CloudAgentService(
         val intent = selected.intent.copy(consentedAtMillis = confirmedAt, updatedAtMillis = confirmedAt)
         database.withTransaction {
             intent.conversationId?.let { id ->
-                val current = conversationContext(intent.identity, id)
-                require(current.value == intent.conversation() && current.dependencies == selected.dependencies) { "会话已变化，请重新确认" }
+                val current = if (usesSummary) summaryConversation(intent.identity, id) else conversationContext(intent.identity, id)
+                require(current?.value == intent.conversation() && current?.dependencies == selected.dependencies) { "会话已变化，请重新确认" }
             }
             if (selected.memories.isNotEmpty() && database.memoryDao().selected("local", intent.memoryRefs()).items != selected.memories) throw MemoryConflict()
             dao.save(intent)
@@ -300,11 +415,12 @@ class CloudAgentService(
 
     private fun memoryAuthorization(): JsonObject {
         val identity = configuration()
+        val snapshot = identity?.let(memoryConsent::snapshot)
         return buildJsonObject {
             put("configured", identity != null)
-            put("enabled", identity?.let { memoryConsent.current(it) != null } ?: false)
-            put("factsAllowed", identity?.let { memoryConsent.current(it)?.factsAllowed } ?: false)
-            put("context", identity?.let { JsonPrimitive(memoryConsent.context(it)) } ?: JsonNull)
+            put("enabled", snapshot?.first != null)
+            put("factsAllowed", snapshot?.first?.factsAllowed ?: false)
+            put("context", snapshot?.second?.let(::JsonPrimitive) ?: JsonNull)
         }
     }
 
@@ -366,6 +482,14 @@ class CloudAgentService(
                     val sync = CloudTaskSync(dao, client, now, memoryBinding = { intent ->
                         database.memoryToolBindingDao().find(intent.clientRequestId)?.takeIf { it.matches(intent) }
                     })
+                    if (submit) {
+                        val intent = dao.find(identity, id)
+                        if (intent?.conversation()?.get("version") == JsonPrimitive("conversation_v2")) {
+                            val current = intent.conversationId?.let { prepareSummaryConversation(identity, it, id) }
+                            if (!summaryContextAllowed(identity) || current?.value != intent.conversation())
+                                throw CloudTaskFailure("invalid_request")
+                        }
+                    }
                     var receipt = if (submit) sync.submit(identity, id) else sync.recover(identity, id)
                     report("receipt_received")
                     stage = "poll"
@@ -464,11 +588,14 @@ class CloudAgentService(
         }
         if (jobs.putIfAbsent(id, job) == null) {
             errors.remove(id)
-            job.invokeOnCompletion {
+            job.invokeOnCompletion { cause ->
                 synchronized(this@CloudAgentService) {
                     jobs.remove(id, job)
                     changed()
                     requestedRecoveries.remove(id)?.let { schedule(it, id, false) }
+                }
+                if (submit && cause == null && summaryExecutor != null) {
+                    scope.launch { generateConversationSummary(identity, id) }
                 }
             }
             job.start()
@@ -497,6 +624,30 @@ class CloudAgentService(
         }
     }
 
+    private suspend fun summaryEstimates(): JsonObject {
+        val identity = configuration() ?: throw CloudTaskFailure("credential_unavailable")
+        val ids = database.conversationSummaryRequestDao()
+            .recentUsageIds(identity.origin, identity.ownerId, identity.deviceId, identity.credentialRef)
+        val client = api(identity)
+        val values = coroutineScope {
+            ids.map { id ->
+                async {
+                    try { withTimeoutOrNull(6000) { client.summaryEstimate(identity, id) } }
+                    catch (cancelled: CancellationException) { throw cancelled }
+                    catch (_: CloudTaskFailure) { null }
+                }
+            }.awaitAll()
+        }
+        require(configuration() == identity)
+        val known = values.filterNotNull()
+        val total = known.sum().takeIf { known.isNotEmpty() && it <= 9007199254740991L }
+        return buildJsonObject {
+            put("estimatedMicros", total?.let(::JsonPrimitive) ?: JsonNull)
+            put("known", known.size)
+            put("checked", ids.size)
+        }
+    }
+
     private suspend fun listing(): JsonObject {
         val identity = configuration()
         val conversations = if (identity == null) emptyList() else database.conversationDao().list(identity)
@@ -504,6 +655,9 @@ class CloudAgentService(
         val legacySelected = identity?.let { lifecycle.legacySelected(it) } ?: false
         val legacyArchived = identity?.let { lifecycle.legacyArchived(it) } ?: false
         val retained = if (identity == null) emptyList() else lifecycle.retainedUsage(identity)
+        val summaryUsage = identity?.let {
+            database.conversationSummaryRequestDao().usageTotals(it.origin, it.ownerId, it.deviceId, it.credentialRef)
+        }
         return buildJsonObject {
             put("configured", identity != null); put("configuring", configurationRequest.value)
             put("speech", buildJsonObject {
@@ -513,6 +667,10 @@ class CloudAgentService(
                 put("available", foreground && speechAllowed())
             })
             put("origin", identity?.origin?.let(::JsonPrimitive) ?: JsonNull)
+            if (summaryConsent != null && identity != null) {
+                put("summaryAuthorized", summaryConsent.enabled(identity))
+                put("summaryConsentContext", summaryConsent.identityToken(identity))
+            }
             put("chatAuthorized", identity?.let(chatConsent::enabled) ?: false)
             put("chatConsentContext", identity?.let { JsonPrimitive(CloudChatConsent.context(it)) } ?: JsonNull)
             put("conversationId", active?.let(::JsonPrimitive) ?: JsonNull)
@@ -522,6 +680,10 @@ class CloudAgentService(
             put("legacyArchived", legacyArchived)
             put("cleanupPending", identity?.let { lifecycle.pending(it).size } ?: 0)
             put("cleanupBusy", identity != null && cleanupJobs.containsKey(identity))
+            if (summaryUsage != null && summaryUsage.requests > 0) put("summaryUsage", buildJsonObject {
+                put("inputTokens", summaryUsage.inputTokens); put("outputTokens", summaryUsage.outputTokens)
+                put("pending", summaryUsage.pending); put("requests", summaryUsage.requests)
+            })
             put("retainedUsage", JsonArray(retained.map { row -> buildJsonObject {
                 put("requestId", row.requestId); put("atMillis", row.atMillis)
                 put("cost", row.costJson?.let(Json::parseToJsonElement)?.let(CloudCostEstimate::validate) ?: JsonNull)
@@ -534,7 +696,7 @@ class CloudAgentService(
             put("items", JsonArray(if (identity == null || (active == null && !legacySelected)) emptyList() else dao.conversationPage(identity, active).map { intent ->
                 val receipt = dao.receipt(identity, intent.clientRequestId)
                 val result = receipt?.resultJson?.let { Json.parseToJsonElement(it).jsonObject }
-                buildJsonObject {
+                intent.consentedAtMillis to buildJsonObject {
                     put("requestId", intent.clientRequestId); put("prompt", intent.prompt)
                     put("busy", jobs.containsKey(intent.clientRequestId)); put("attempted", intent.submissionAttempted)
                     put("status", receipt?.status ?: "unconfirmed"); put("resultState", receipt?.resultState ?: "unavailable")
@@ -558,8 +720,18 @@ class CloudAgentService(
                     if (intent.pendingControl != "withdraw") result?.get("cost")?.let { put("cost", CloudCostEstimate.validate(it)) }
                 }
             }.let { rows ->
+                val attachments = active?.let { database.conversationDao().attachments(it) }.orEmpty().map { turn ->
+                    turn.atMillis to buildJsonObject {
+                        put("requestId", turn.id); put("attachmentName", turn.filename)
+                        put("prompt", turn.question); put("answer", turn.answer)
+                        put("busy", false); put("attempted", true); put("status", "completed")
+                        put("resultState", "available"); put("memoryRefs", JsonArray(emptyList()))
+                        for (key in listOf("reason", "pendingControl", "confirmedControl", "error")) put(key, JsonNull)
+                    }
+                }
                 var bytes = 0
-                rows.takeWhile { row -> bytes += row.toString().toByteArray(Charsets.UTF_8).size; bytes <= 220_000 }
+                (rows + attachments).sortedByDescending { it.first }.take(10).map { it.second }
+                    .takeWhile { row -> bytes += row.toString().toByteArray(Charsets.UTF_8).size; bytes <= 220_000 }
             }))
         }
     }
@@ -585,16 +757,18 @@ class CloudAgentService(
     }
 
     /** 只从当前身份、当前会话的原生回执取完整往返，不接受 Web 自带历史文本。 */
-    private suspend fun conversationContext(identity: CloudTaskIdentity, id: String): ConversationContext {
+    private suspend fun conversationContext(identity: CloudTaskIdentity, id: String, submittingId: String? = null): ConversationContext {
         val pairs = mutableListOf<List<JsonObject>>()
+        val recentIds = mutableListOf<String>()
         var chars = 0
         var dependencies = MemoryContextState()
-        validConversationTurns(identity, id) { intent, answer, refs ->
+        validConversationTurns(identity, id, submittingId, pageSize = 5) { intent, answer, refs ->
             if (pairs.size == 4 || chars + intent.prompt.length + answer.length > 12000) false else {
                 val combined = dependencies.merge(refs)
                 if (!combined.exhausted) {
                     chars += intent.prompt.length + answer.length
                     dependencies = combined
+                    recentIds += intent.clientRequestId
                     pairs += listOf(buildJsonObject { put("role", "user"); put("text", intent.prompt) },
                         buildJsonObject { put("role", "assistant"); put("text", answer) })
                 }
@@ -604,7 +778,7 @@ class CloudAgentService(
         return ConversationContext(buildJsonObject {
             put("version", "conversation_v1"); put("id", id); put("approved", true)
             put("messages", JsonArray(pairs.asReversed().flatten()))
-        }, dependencies)
+        }, dependencies, recentIds.asReversed().toList())
     }
 
     /** 仅构造本地候选，不挂接发送路径；每次调用重新核对数据库与授权。 */
@@ -684,20 +858,60 @@ class CloudAgentService(
         }
     }
 
-    internal suspend fun readRequestSummary(id: String): String? = gate.withLock {
+    internal suspend fun readRequestSummary(id: String): String? = readCompletedSummaryContext(id)?.get("text")?.jsonPrimitive?.content
+
+    internal suspend fun readCompletedSummaryContext(id: String): JsonObject? = gate.withLock {
         database.withTransaction {
             val identity = configuration() ?: return@withTransaction null
             val chatGeneration = chatConsent.generation(identity)
             val memoryGeneration = memoryConsent.context(identity)
-            val current = buildSummaryCandidate(id)?.candidate
-            val dao = database.conversationSummaryRequestDao()
-            val text = dao.readCompleted(identity, id, current)
-            if (configuration() != identity || chatConsent.generation(identity) != chatGeneration ||
-                memoryConsent.context(identity) != memoryGeneration) {
-                dao.readCompleted(identity, id, null)
-                return@withTransaction null
+            val plan = buildSummaryCandidate(id)
+            completedSummary(identity, id, plan?.candidate, chatGeneration, memoryGeneration)
+        }
+    }
+
+    /** 仅供原生准备发送；正文和依赖均取自同一个持久化快照。 */
+    internal suspend fun prepareSummaryConversation(identity: CloudTaskIdentity, id: String, submittingId: String? = null): ConversationContext? = gate.withLock {
+        database.withTransaction { summaryConversation(identity, id, submittingId) }
+    }
+
+    private suspend fun summaryConversation(identity: CloudTaskIdentity, id: String, submittingId: String? = null,
+        preparedRecent: ConversationContext? = null): ConversationContext? {
+        if (configuration() != identity) return null
+        val recent = preparedRecent ?: conversationContext(identity, id, submittingId)
+        val chatGeneration = chatConsent.generation(identity) ?: return null
+        val memoryGeneration = memoryConsent.context(identity)
+        val plan = buildSummaryCandidate(id, submittingId) ?: return null
+        val candidate = plan.candidate ?: return null
+        val summary = completedSummary(identity, id, candidate, chatGeneration, memoryGeneration) ?: return null
+        val value = ConversationContextV2.fromCompleted(recent.value, recent.recentIds, plan, summary)
+            ?: return null
+        val dependencies = recent.dependencies.merge(candidate.dependencies)
+        if (dependencies.exhausted || configuration() != identity ||
+            chatConsent.generation(identity) != chatGeneration ||
+            memoryConsent.context(identity) != memoryGeneration
+        ) return null
+        return recent.copy(value = value, dependencies = dependencies)
+    }
+
+    private suspend fun completedSummary(
+        identity: CloudTaskIdentity, id: String, current: ConversationSummaryPolicy.Candidate?,
+        chatGeneration: String?, memoryGeneration: String?,
+    ): JsonObject? {
+        val dao = database.conversationSummaryRequestDao()
+        val completed = dao.readCompletedSnapshot(identity, id, current)
+        if (configuration() != identity || chatConsent.generation(identity) != chatGeneration ||
+            memoryConsent.context(identity) != memoryGeneration) {
+            dao.readCompleted(identity, id, null)
+            return null
+        }
+        return completed?.let {
+            buildJsonObject {
+                put("requestId", it.requestId)
+                put("fingerprint", it.fingerprint)
+                put("sourceIds", JsonArray(requireNotNull(current).sourceIds.map(::JsonPrimitive)))
+                put("text", requireNotNull(it.summary))
             }
-            text
         }
     }
 
@@ -724,60 +938,67 @@ class CloudAgentService(
         }
     }
 
-    private suspend fun buildSummaryCandidate(id: String): ConversationSummaryPolicy.Plan? {
+    private suspend fun buildSummaryCandidate(id: String, submittingId: String? = null): ConversationSummaryPolicy.Plan? {
         val identity = configuration() ?: return null
-        val generation = chatConsent.generation(identity) ?: return null
+        val chatGeneration = chatConsent.generation(identity) ?: return null
+        val summaryGeneration = summaryConsent?.generation(identity)
+        if (summaryConsent != null && summaryGeneration == null) return null
+        val generation = if (summaryGeneration == null) chatGeneration else "$chatGeneration:$summaryGeneration"
         val memoryGeneration = memoryConsent.context(identity)
         return database.withTransaction {
             val conversation = database.conversationDao().find(identity, id)
             if (conversation?.selected != true || conversation.archivedAtMillis != null) return@withTransaction null
             val turns = mutableListOf<ConversationSummaryPolicy.Turn>()
-            validConversationTurns(identity, id) { intent, answer, refs ->
+            validConversationTurns(identity, id, submittingId) { intent, answer, refs ->
                 val turn = runCatching { ConversationSummaryPolicy.Turn(intent.clientRequestId, intent.prompt, answer, MemoryContextState(refs)) }.getOrNull()
                 if (turn != null) turns += turn
                 true
             }
-            if (configuration() != identity || chatConsent.generation(identity) != generation ||
+            if (configuration() != identity || chatConsent.generation(identity) != chatGeneration ||
+                summaryConsent?.generation(identity) != summaryGeneration ||
                 memoryConsent.context(identity) != memoryGeneration) return@withTransaction null
             ConversationSummaryPolicy.plan(ConversationSummaryPolicy.Scope(identity, id, generation, memoryGeneration),
                 turns.asReversed(), turns.flatMap { it.dependencies.refs }.toSet())
         }
     }
 
-    private suspend fun validConversationTurns(identity: CloudTaskIdentity, id: String,
+    private suspend fun validConversationTurns(identity: CloudTaskIdentity, id: String, submittingId: String?, pageSize: Int = 50,
         consume: (CloudTaskIntent, String, Set<MemoryRef>) -> Boolean) {
         require(database.conversationDao().find(identity, id)?.let { it.selected && it.archivedAtMillis == null } == true) { "会话已切换或归档" }
         var offset = 0
         // 失败或失效回合不占上下文名额；分页查找，不把第一页任务数当作问答上限。
         history@ while (true) {
-            val rows = dao.conversationPage(identity, id, offset, 50)
+            val rows = dao.historyRows(identity.origin, identity.ownerId, identity.deviceId, identity.credentialRef,
+                id, offset, pageSize)
             if (rows.isEmpty()) break
             offset += rows.size
-            for (intent in rows) {
-                val receipt = dao.receipt(identity, intent.clientRequestId)
+            // 同一事务页内多轮可能继承相同记忆。仅复用该版本的校验结果，不保留正文。
+            val checked = mutableMapOf<MemoryRef, Boolean>()
+            for (row in rows) {
+                val intent = row.intent
+                if (intent.clientRequestId == submittingId && row.status == null && !intent.submissionAttempted) continue
                 require(!jobs.containsKey(intent.clientRequestId)) { "请先等待上一条消息" }
                 // 查询已结束的未知回合保留原任务，但不阻塞新问题或进入上下文。
-                if (receipt == null || receipt.status in setOf("queued", "running")) continue
-                if (intent.pendingControl != null || receipt.status != "completed" || receipt.resultJson == null) continue
-                val trackedRow = database.memoryContextDependenciesDao().find(intent.clientRequestId)
+                if (intent.pendingControl != null || row.status != "completed" || row.resultJson == null) continue
+                val trackedRow = row.tracked
                 val tracked = if (trackedRow == null) null else try { trackedRow.state() } catch (_: IllegalArgumentException) { continue }
                 // 旧回合缺少继承来源时不能证明间接引用仍有效；仅停止自动发送，不隐藏旧消息。
                 if (tracked == null && intent.conversation()?.get("messages")?.jsonArray?.isNotEmpty() == true) continue
-                if (tracked == null && database.memoryToolBindingDao().find(intent.clientRequestId) != null) continue
+                if (tracked == null && row.toolBound) continue
                 if (tracked?.exhausted == true) continue
                 val refs = (tracked?.refs ?: emptySet()) + intent.memoryRefs()
                 // 包含工具搜索、工具保存和从上一轮继承的引用，而不只检查手工选中的条目。
-                if (refs.any { ref ->
+                if (refs.any { ref -> checked.getOrPut(ref) {
                     // 预期失效不能抛出嵌套事务异常，否则外层摘要清理也会回滚。
                     val memory = database.memoryDao().find("local", ref.id)
                     memory == null || memory.deletedAtMillis != null || memory.content == null ||
                         memory.version != ref.version || memory.source != "user_explicit" ||
                         runCatching { MemoryCommands.content(memory.content) == memory.content }.getOrDefault(false).not()
-                }) continue
-                val answer = Json.parseToJsonElement(receipt.resultJson).jsonObject["answer"]?.jsonPrimitive?.content ?: continue
+                } }) continue
+                val answer = Json.parseToJsonElement(row.resultJson).jsonObject["answer"]?.jsonPrimitive?.content ?: continue
                 if (!consume(intent, answer, refs)) break@history
             }
-            if (rows.size < 50) break
+            if (rows.size < pageSize) break
         }
     }
 

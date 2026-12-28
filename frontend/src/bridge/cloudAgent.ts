@@ -143,6 +143,18 @@ export const cloudCommandSchemas = [
     z.object({ conversationId: id, title: z.string().trim().min(1).max(80) }).strict(),
   ),
   command('cloud.configure', z.object({}).strict()),
+  command('attachment.pick', z.object({}).strict()),
+  command('attachment.discard', z.object({ token: id }).strict()),
+  command(
+    'attachment.ask',
+    z
+      .object({
+        token: id,
+        question: z.string().trim().min(1).max(2000),
+        approved: z.literal(true),
+      })
+      .strict(),
+  ),
   command(
     'cloud.prepare',
     z
@@ -163,6 +175,11 @@ export const cloudCommandSchemas = [
     'cloud.chatConsent',
     z.object({ identityToken: z.string().regex(/^[0-9a-f]{64}$/), enabled: z.boolean() }).strict(),
   ),
+  command(
+    'cloud.summaryConsent',
+    z.object({ identityToken: z.string().regex(/^[0-9a-f]{64}$/), enabled: z.boolean() }).strict(),
+  ),
+  command('cloud.summaryEstimates', z.object({}).strict()),
   command('cloud.discard', z.object({ token: id }).strict()),
   command('cloud.recover', z.object({ requestId: id }).strict()),
   command('cloud.cancel', z.object({ requestId: id }).strict()),
@@ -180,7 +197,7 @@ export const cloudPreparationSchema = z
     prompt,
     conversation: z
       .object({
-        version: z.literal('conversation_v1'),
+        version: z.enum(['conversation_v1', 'conversation_v2']),
         id,
         approved: z.literal(true),
         messages: z
@@ -190,8 +207,22 @@ export const cloudPreparationSchema = z
               .strict(),
           )
           .max(8),
+        summary: z
+          .object({
+            requestId: id,
+            fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
+            sourceIds: z
+              .array(id)
+              .min(1)
+              .max(8)
+              .refine((ids) => new Set(ids).size === ids.length),
+            text: z.string().min(1).max(2000),
+          })
+          .strict()
+          .optional(),
       })
       .strict()
+      .refine((value) => (value.version === 'conversation_v2') === !!value.summary)
       .optional(),
     knowledge: knowledgeSelectionSchema.optional(),
     memories: z.array(ref.extend({ content: z.string().min(1).max(500) }).strict()).max(5),
@@ -226,6 +257,11 @@ export const cloudListingSchema = z
     configured: z.boolean(),
     configuring: z.boolean(),
     chatAuthorized: z.boolean().optional(),
+    summaryAuthorized: z.boolean().optional(),
+    summaryConsentContext: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/)
+      .optional(),
     chatConsentContext: z
       .string()
       .regex(/^[0-9a-f]{64}$/)
@@ -238,6 +274,16 @@ export const cloudListingSchema = z
     legacyArchived: z.boolean().optional(),
     cleanupPending: z.number().int().nonnegative().optional(),
     cleanupBusy: z.boolean().optional(),
+    summaryUsage: z
+      .object({
+        inputTokens: z.number().int().nonnegative(),
+        outputTokens: z.number().int().nonnegative(),
+        pending: z.number().int().nonnegative(),
+        requests: z.number().int().positive(),
+      })
+      .strict()
+      .refine((usage) => usage.pending <= usage.requests)
+      .optional(),
     retainedUsage: z
       .array(
         z
@@ -290,7 +336,8 @@ export const cloudListingSchema = z
               'none',
             ]),
             reason: z.string().nullable(),
-            answer: z.string().min(1).max(4000).nullable(),
+            attachmentName: z.string().min(1).max(255).optional(),
+            answer: z.string().min(1).max(5000).nullable(),
             draftAnswer: z.string().min(1).max(4000).optional(),
             pendingControl: control,
             confirmedControl: control,
@@ -303,6 +350,11 @@ export const cloudListingSchema = z
             runSummary: runSummarySchema.optional(),
           })
           .strict()
+          .refine((row) =>
+            row.attachmentName
+              ? row.status === 'completed' && !!row.answer && row.resultState === 'available'
+              : (row.answer?.length ?? 0) <= 4000,
+          )
           .refine(
             (row) =>
               row.draftAnswer === undefined ||

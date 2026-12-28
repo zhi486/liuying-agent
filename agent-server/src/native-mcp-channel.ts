@@ -67,7 +67,7 @@ export class NativeMcpChannel {
     try {
       const { ownerId, deviceId, requestId, taskId, serviceId, revision, generation, endpoint } = binding;
       if (typeof ownerId !== 'string' || !ownerId || ownerId.length > 128 || typeof authorize !== 'function' ||
-          !Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > 30000) fail('invalid_request');
+          !Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > 35000) fail('invalid_request');
       this.#binding = Object.freeze({ ownerId, deviceId: uuid(deviceId), requestId: uuid(requestId), taskId: uuid(taskId),
         serviceId: uuid(serviceId), revision: uuid(revision), generation: uuid(generation), endpoint: normalizeMcpEndpoint(endpoint) });
       this.#authorize = authorize;

@@ -48,13 +48,12 @@ describe('跨页面运动入口', () => {
   });
   it.each([
     ['/settings', '设置'],
-    ['/memories', '我的记忆'],
     ['/history', '跑步记录'],
     ['/history/demo', '模拟跑步记录'],
     ['/history/run-1', '跑后总结'],
     ['/settings/usage', '账单与用量'],
     ['/settings/chat', '聊天授权'],
-    ['/settings/plugins', 'MCP 插件'],
+    ['/settings/plugins', '插件'],
     ['/settings/notices', '用户须知'],
   ])('%s 由应用外壳提供唯一页面标题', (path, title) => {
     session.state = 'idle';
@@ -68,10 +67,10 @@ describe('跨页面运动入口', () => {
     expect(headings[0]).toHaveTextContent(title);
   });
 
-  it('跑步页由页面内容提供标题，应用外壳不重复生成', () => {
+  it.each(['/run', '/memories'])('%s 由页面内容提供标题，应用外壳不重复生成', (path) => {
     session.state = 'idle';
     render(
-      <MemoryRouter initialEntries={['/run']}>
+      <MemoryRouter initialEntries={[path]}>
         <AppLayout />
       </MemoryRouter>,
     );

@@ -41,7 +41,7 @@ export async function createExecutionLedger({
       await db
         .prepare(
           `${EXECUTION_CLOCK_SQL}
-      SELECT t.owner_id, t.deadline_at, d.expires_at AS device_expires_at, clock.time AS observed_at,
+      SELECT t.owner_id, t.accepted_at, t.deadline_at, d.expires_at AS device_expires_at, clock.time AS observed_at,
         (${EXECUTION_ACTIVE_SQL}) AS active
       FROM agent_cloud_tasks t JOIN agent_devices d ON d.id = t.device_id AND d.owner_id = t.owner_id,
         clock WHERE t.id = ? AND t.execution_hash = ?`,
@@ -60,12 +60,14 @@ export async function createExecutionLedger({
     if (row.active !== 1 || deviceRemaining <= 0) throw new AgentError('cancelled');
     return {
       ownerId: String(row.owner_id),
-      remainingMs: Math.min(30000, remaining, deviceRemaining),
+      taskDurationMs: Number(row.deadline_at) - Number(row.accepted_at),
+      remainingMs: Math.min(remaining, deviceRemaining),
     };
   }
   const initial = await read();
   return {
     ownerId: initial.ownerId,
+    taskDurationMs: initial.taskDurationMs,
     binding,
     async check(signal?: AbortSignal) {
       return (await read(signal)).remainingMs;

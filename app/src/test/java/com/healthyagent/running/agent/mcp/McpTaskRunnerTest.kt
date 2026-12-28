@@ -132,6 +132,19 @@ class McpTaskRunnerTest {
         }
     }
 
+    @Test fun 双路预览期间失去前台不再读取下一批且不派发() = runTest {
+        val rig = Rig(testScheduler)
+        val host = rig.host()
+        rig.cloudDelay = 100
+        rig.onGet = { host.setForeground(false) }
+        val pending = async { rejected { host.selection(f.identity, (1..4).map { f.id(it) }) } }
+        runCurrent()
+        assertEquals(2, rig.directoryReads)
+        pending.await()
+        assertEquals(2, rig.directoryReads)
+        assertEquals(0, rig.sends)
+    }
+
     @Test fun 选择预览只读目录并在身份或前台窗口变化时拒绝() = runTest {
         val rig = Rig(testScheduler)
         val host = rig.host()
@@ -311,6 +324,47 @@ class McpTaskRunnerTest {
         assertEquals(5, rig.sends); assertEquals(5, rig.replies)
         assertTrue(rig.directoryReads >= 15)
         assertTrue(testScheduler.currentTime < 30000L)
+    }
+
+    @Test fun 真机量级的前置延迟耗尽任务窗口且搜索不会补发() = runTest {
+        val rig = Rig(testScheduler, "confirm").apply {
+            cloudDelay = 700
+            onAsk = { delay(5030); true }
+            // 合成初始化、初始化通知与目录往返。交换本身还包含两次云端查权。
+            onSend = { delay(listOf(7326L, 1961L, 925L, 5000L, 0L)[sends - 1]) }
+        }
+
+        assertTrue(rejected { rig.run() } is TimeoutCancellationException)
+        assertEquals(30000L, testScheduler.currentTime)
+        assertEquals(1, rig.asks)
+        assertEquals(1, rig.decisions)
+        assertEquals(3, rig.replies)
+        assertEquals(rig.sequence.take(4), rig.methods)
+        assertEquals(1, rig.closes)
+
+        rejected { rig.run() }
+        assertEquals(rig.sequence.take(4), rig.methods)
+        assertEquals(3, rig.replies)
+    }
+
+    @Test fun 六十秒任务在相同慢网下仅派发一次并取得结果() = runTest {
+        val rig = Rig(testScheduler, "confirm").apply {
+            receipt = receipt.copy(deadlineAtMillis = receipt.acceptedAtMillis + 60000)
+            wireIntent = f.invocation(context)
+            cloudDelay = 700
+            onAsk = { delay(5030); true }
+            onSend = { delay(listOf(7326L, 1961L, 925L, 5000L, 0L)[sends - 1]) }
+        }
+
+        rig.run()
+
+        assertEquals("completed", rig.receipt.status)
+        assertEquals(rig.sequence, rig.methods)
+        assertEquals(1, rig.methods.count { it == "tools/call" })
+        assertEquals(5, rig.replies)
+        assertEquals(1, rig.asks)
+        assertEquals(1, rig.decisions)
+        assertTrue(testScheduler.currentTime in 30001L..59999L)
     }
 
     @Test fun 单次SDK多轮共享二十五秒不会逐次续租() = runTest {

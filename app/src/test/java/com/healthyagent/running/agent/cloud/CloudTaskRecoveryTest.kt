@@ -17,6 +17,14 @@ internal fun response(status: String = "completed", state: String = "available",
 internal fun envelope(value: CloudTaskResponse) = buildJsonObject { put("task", CloudTaskResponse.json.encodeToJsonElement(value)) }.toString()
 
 class CloudTaskRecoveryTest {
+    @Test fun 回执接受三十秒和六十秒但拒绝其他时限() {
+        val legacy = response()
+        assertEquals(legacy, legacy.validate())
+        val extended = legacy.copy(deadlineAtMillis = legacy.acceptedAtMillis + 60_000L)
+        assertEquals(extended, extended.validate())
+        assertTrue(runCatching { extended.copy(deadlineAtMillis = extended.deadlineAtMillis + 1).validate() }.isFailure)
+    }
+
     private val identity = CloudTaskIdentity("https://agent.example.com", "owner", "device", "generation")
     private val intent = CloudTaskIntent.confirm(identity, "轻松跑", true, 1000).copy(submissionAttempted = true)
 

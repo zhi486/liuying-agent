@@ -142,7 +142,11 @@ for (const theme of ['morning', 'night'] as const) {
 
       await page.goto('/#/memories');
       await expect(page.getByRole('searchbox')).toBeVisible();
-      await expectUniformRadius(page.getByRole('searchbox'), inputRadius, '记忆搜索框');
+      await expectUniformRadius(
+        page.getByRole('searchbox').locator('..'),
+        pillRadius,
+        '记忆搜索胶囊',
+      );
       await expectUniformRadius(
         page.locator('section.standard-page button'),
         buttonRadius,
@@ -155,7 +159,11 @@ for (const theme of ['morning', 'night'] as const) {
 
       await page.goto('/#/agent');
       await expect(page.getByLabel('给流萤的消息')).toBeVisible();
-      await expectUniformRadius(page.getByLabel('给流萤的消息'), inputRadius, '聊天输入区');
+      await expectUniformRadius(
+        page.getByLabel('给流萤的消息'),
+        await radiusToken(page, 'input-pill'),
+        '聊天胶囊输入框',
+      );
       await page.getByRole('button', { name: '打开侧边栏', exact: true }).click();
       await expect(page.locator('#agent-sidebar')).toHaveCSS(
         'transform',

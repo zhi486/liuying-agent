@@ -82,7 +82,11 @@ data class CloudTaskIntent(
 
     fun runSummary(): JsonObject? = runSummaryJson?.let { CloudRunSummary.validate(Json.parseToJsonElement(it)) }
 
-    fun conversation(): JsonObject? = conversationJson?.let { ConversationContext.validate(Json.parseToJsonElement(it)) }
+    fun conversation(): JsonObject? = conversationJson?.let {
+        val value = Json.parseToJsonElement(it).jsonObject
+        if (value["version"] == JsonPrimitive("conversation_v2")) ConversationContextV2.validate(value)
+        else ConversationContext.validate(value)
+    }
 
     fun mcpTools(): McpTaskConfiguration? = mcpToolsJson?.let(McpTaskConfiguration::parse)
 

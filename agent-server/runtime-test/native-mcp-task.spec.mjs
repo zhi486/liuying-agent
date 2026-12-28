@@ -48,10 +48,11 @@ async function http(d, taskId, action, data) {
     Authorization: d.header, 'Content-Type': 'application/json',
   }, ...(data === undefined ? {} : { body: JSON.stringify(data) }) }), env, createExecutionContext());
 }
-async function start(f) {
+async function start(f, extendedDeadline = false) {
   const ctx = createExecutionContext();
   const response = await worker.fetch(new Request('https://local.invalid/v1/agent/tasks', { method: 'POST', headers: {
     Authorization: f.header, 'Content-Type': 'application/json',
+    ...(extendedDeadline ? { 'X-Agent-Mcp-Deadline': 'mcp_deadline_v1' } : {}),
   }, body: JSON.stringify(f.body) }), env, ctx);
   expect(response.status).toBe(202);
   return { ctx, task: (await response.json()).task };
@@ -139,8 +140,12 @@ it.each(['approve', 'deny'])('逐次确认展示实际参数，%s 之前没有�
   } finally { await cancel(f, task, ctx); }
 });
 
-it('手机多轮交换累计超过十秒仍完成一次已确认调用，不延长原任务', async () => {
-  const f = await fixture('confirm'); const { ctx, task } = await start(f);
+it.each([
+  { deadlineMs: 30000, delayMs: 2300, extended: false },
+  { deadlineMs: 60000, delayMs: 6300, extended: true },
+])('手机分段回传在 $deadlineMs 毫秒原期限内只执行一次并返回结果', async ({ deadlineMs, delayMs, extended }) => {
+  const f = await fixture('confirm'); const { ctx, task } = await start(f, extended);
+  expect(task.deadlineAtMillis - task.acceptedAtMillis).toBe(deadlineMs);
   try {
     const confirmation = await poll(f, task, 'confirmation');
     expect((await http(f, task.id, 'decision', decision(confirmation))).status).toBe(200);
@@ -148,7 +153,7 @@ it('手机多轮交换累计超过十秒仍完成一次已确认调用，不延�
     for (let i = 0; i < 5; i++) {
       const delivery = await poll(f, task, 'delivery');
       methods.push(delivery.exchange.body ? JSON.parse(delivery.exchange.body).method : delivery.exchange.method);
-      await new Promise(resolve => setTimeout(resolve, 2300));
+      await new Promise(resolve => setTimeout(resolve, delayMs));
       expect((await http(f, task.id, 'reply', receipt(delivery))).status).toBe(200);
     }
     await waitOnExecutionContext(ctx);
@@ -161,7 +166,7 @@ it('手机多轮交换累计超过十秒仍完成一次已确认调用，不延�
     const rows = await env.DB.prepare('SELECT status FROM agent_mcp_invocations WHERE task_id=?').bind(task.id).all();
     expect(rows.results.map(row => row.status)).toEqual(['completed']);
   } finally { await cancel(f, task, ctx); }
-});
+}, 45000);
 
 it('同 owner 其他手机／其他 owner 不能读参数、取件、确认、回执或关闭原任务', async () => {
   const f = await fixture('confirm'); const sibling = await device(f.owner); const stranger = await device();

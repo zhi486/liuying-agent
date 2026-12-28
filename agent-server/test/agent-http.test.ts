@@ -111,3 +111,24 @@ test('读正文时断开会释放 reader，即使底层 cancel 拒绝也不泄�
   assert.equal(cancelled, true);
   assert.equal(request.body?.locked, false);
 });
+
+test('任务时限能力只接受精确协议标记', async () => {
+  const body = JSON.stringify(input());
+  const headers = { 'content-type': 'application/json', 'x-agent-mcp-deadline': 'mcp_deadline_v1' };
+  const route = await parseHttpRequest(submit(body, headers));
+  assert.equal(route.kind, 'submit');
+  assert.ok('extendedMcpDeadline' in route && route.extendedMcpDeadline);
+  await rejected(submit(body, { ...headers, 'x-agent-mcp-deadline': 'unknown' }), 400);
+});
+
+test('会话能力查询仅接受无正文的 GET', async () => {
+  const endpoint = `${root}/capabilities`;
+  assert.deepEqual(await parseHttpRequest(new Request(endpoint)), { kind: 'capabilities' });
+  for (const request of [
+    new Request(endpoint, { method: 'POST' }),
+    new Request(endpoint + '?version=2'),
+    new Request(endpoint, { headers: { 'content-encoding': 'gzip' } }),
+  ]) {
+    await assert.rejects(parseHttpRequest(request));
+  }
+});

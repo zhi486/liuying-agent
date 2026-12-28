@@ -552,6 +552,34 @@ async function setup(t: TestContext) {
   };
 }
 
+test('排队、执行和完成后的正常轮询只读，跨过截止时间时仍持久化超时', async (t) => {
+  const { tasks, first, database, now, setTime } = await setup(t);
+  const batches: number[] = [];
+  const queries = createCloudTasks({
+    now,
+    db: {
+      prepare: database.db.prepare,
+      async batch(statements) {
+        batches.push(statements.length);
+        return database.db.batch(statements);
+      },
+    },
+  });
+  const request = input();
+  const { task } = await tasks.accept(first.header, request);
+  assert.deepEqual(await queries.get(first.header, task.id), task);
+  const execution = await queries.claim(first.header, task.id);
+  assert.equal((await queries.findByRequest(first.header, request.clientRequestId)).status, 'running');
+  await tasks.finish(execution, answer);
+  assert.deepEqual((await queries.get(first.header, task.id)).result, answer);
+  assert.deepEqual(batches, [2, 4, 2, 2]);
+  const next = await tasks.accept(first.header, input());
+  setTime(next.task.deadlineAtMillis);
+  assert.equal((await queries.get(first.header, next.task.id)).status, 'timed_out');
+  assert.equal(database.sqlite.prepare('SELECT status FROM agent_cloud_tasks WHERE id = ?')
+    .get(next.task.id)?.status, 'timed_out');
+});
+
 test('通过认证的接单持久化为 queued 并可以按 ID 查询', async (t) => {
   const database = openBudgetDatabase(':memory:', () => start);
   t.after(database.close);
@@ -640,4 +668,28 @@ test('接单截止时间固定 30 秒，重复不续期，超时查询后允许�
   assert.equal((await tasks.get(first.header, accepted.task.id)).status, 'timed_out');
   assert.equal((await tasks.accept(first.header, input())).created, true);
   assert.equal((await tasks.accept(first.header, request)).task.status, 'timed_out');
+});
+
+test('仅显式支持的新 MCP 任务获得六十秒，重放不续期', async (t) => {
+  const { tasks, first, setTime } = await setup(t);
+  const ordinary = input();
+  const baseline = await tasks.accept(first.header, ordinary, true);
+  assert.equal(baseline.task.deadlineAtMillis - baseline.task.acceptedAtMillis, 30000);
+  setTime(start + 30000);
+  assert.equal((await tasks.get(first.header, baseline.task.id)).status, 'timed_out');
+  const reference = () => crypto.randomUUID();
+  const mcpTools = { version: 'native_mcp_v1', services: [{ serviceId: reference(), revision: reference(), generation: reference() }] };
+  const mcpInput = () => ({ ...input(), mcpTools, conversation: { version: 'conversation_v1', id: reference(), approved: true, messages: [] } });
+  const oldClient = mcpInput();
+  const legacy = await tasks.accept(first.header, oldClient);
+  assert.equal(legacy.task.deadlineAtMillis - legacy.task.acceptedAtMillis, 30000);
+  assert.deepEqual((await tasks.accept(first.header, oldClient, true)).task, legacy.task);
+  setTime(start + 60000);
+  assert.equal((await tasks.get(first.header, legacy.task.id)).status, 'timed_out');
+  const newClient = mcpInput();
+  const extended = await tasks.accept(first.header, newClient, true);
+  assert.equal(extended.task.deadlineAtMillis - extended.task.acceptedAtMillis, 60000);
+  const replay = await tasks.accept(first.header, newClient);
+  assert.equal(replay.created, false);
+  assert.equal(replay.task.deadlineAtMillis, extended.task.deadlineAtMillis);
 });

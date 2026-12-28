@@ -34,6 +34,7 @@ function text(value: unknown, max: number): string {
   return value;
 }
 function tokens(value: number) { return Number.isSafeInteger(value) && value >= 0; }
+const cancelledBeforeSubmission = '0'.repeat(64);
 
 export function parseSummary(value: unknown): SummaryInput {
   try {
@@ -99,6 +100,10 @@ export function createSummaryService(options: {
         const accepted = await store.create(principal, { requestId: input.requestId, fingerprint: input.fingerprint,
           inputHash, state: 'attempted', remoteFinished: false, summary: null, usage: null });
         row = accepted.row;
+        if (row.state === 'withdrawn' && row.inputHash === cancelledBeforeSubmission) {
+          if (row.fingerprint !== input.fingerprint) throw new CloudError('conflict');
+          return await deliver(row);
+        }
         if (row.inputHash !== inputHash) throw new CloudError('conflict');
         if (accepted.created) {
           if (options.accounting && !await options.accounting.begin(principal, input.requestId, inputHash))
@@ -106,6 +111,9 @@ export function createSummaryService(options: {
           const active = await options.authenticate(request.headers.get('Authorization'));
           if (active.ownerId !== principal.ownerId || active.deviceId !== principal.deviceId)
             throw new CloudError('unauthenticated');
+          const authorizedRow = await store.read(principal, input.requestId);
+          if (!authorizedRow || authorizedRow.inputHash !== inputHash) throw new CloudError('unavailable');
+          if (authorizedRow.state === 'withdrawn') return await deliver(authorizedRow);
           // 无生成器重试；异常可能发生在派发之后，保留未知状态供查询。
           let result: Awaited<ReturnType<SummaryModel['generate']>> | undefined;
           try { result = await model.generate(input); } catch { /* 失联后只查询账本，不重发。 */ }
@@ -139,7 +147,14 @@ export function createSummaryService(options: {
         const id = uuid(match![1]);
         await readBody(request, 0);
         if (match![2]) row = await store.change(principal, id, (current) => {
-          if (!current) throw new CloudError('not_found');
+          const fingerprint = request.headers.get('X-Agent-Summary-Fingerprint');
+          if (fingerprint !== null && !/^[0-9a-f]{64}$/.test(fingerprint)) throw new CloudError('invalid_request');
+          if (!current) {
+            if (fingerprint === null) throw new CloudError('not_found');
+            return { requestId: id, fingerprint, inputHash: cancelledBeforeSubmission,
+              state: 'withdrawn', remoteFinished: true, summary: null, usage: null };
+          }
+          if (fingerprint !== null && fingerprint !== current.fingerprint) throw new CloudError('conflict');
           return { ...current, state: 'withdrawn', summary: null };
         });
         else {

@@ -1498,7 +1498,7 @@
 }
 
 .themeMiniCanvas {
-  --mini-bg: #f4f6f3;
+  --mini-bg: var(--light-page-white);
   --mini-surface: rgba(255, 255, 255, 0.9);
   --mini-line: #dce3dd;
   --mini-text: #1b201c;
@@ -1518,7 +1518,7 @@
 }
 
 .themeMiniMorning {
-  --mini-bg: #f4f6f3;
+  --mini-bg: var(--light-page-white);
   --mini-surface: rgba(255, 255, 255, 0.9);
   --mini-line: #dce3dd;
   --mini-text: #1b201c;

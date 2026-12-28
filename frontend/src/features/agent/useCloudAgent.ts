@@ -1,5 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { sendNativeCommand, useBridgeStore } from '../../bridge/bridgeStore';
+import { mcpListSchema, mcpStatusSchema } from '../../bridge/mcp';
+import { getAutoMcpSelection } from '../settings/autoMcpSelection';
+import { loadSkillSelection, type Requirements } from '../skills/skills';
+
+export function matchesScope(required: Requirements, actual: Requirements = []) {
+  return (
+    required.length === actual.length &&
+    required.every((r) => {
+      const service = actual.find((s) => s.endpoint === r.endpoint);
+      return (
+        service?.tools.length === r.tools.length &&
+        r.tools.every((t) => service.tools.some((a) => t.name === a.name && t.mode === a.mode))
+      );
+    })
+  );
+}
 import {
   cloudListingSchema,
   cloudPreparationSchema,
@@ -9,6 +25,45 @@ import {
   type KnowledgeSelection,
 } from '../../bridge/cloudAgent';
 
+async function readAutomaticMcpServices(
+  required: Requirements | undefined,
+  isCurrent: () => boolean,
+) {
+  const status = await sendNativeCommand('mcp.status', {});
+  if (!isCurrent()) return [];
+  if (status.status !== 'accepted') throw new Error();
+  const { configured, identityToken } = mcpStatusSchema.parse(status.data);
+  if (!configured || !identityToken) return [];
+
+  const ids: string[] = [];
+  const seen = new Set<string>();
+  const cursors = new Set<string>();
+  let after: string | null = null;
+  do {
+    const response = await sendNativeCommand('mcp.list', { identityToken, after });
+    if (!isCurrent()) return [];
+    if (response.status !== 'accepted') throw new Error();
+    const page = mcpListSchema.parse(response.data);
+    if (page.identityToken !== identityToken) throw new Error();
+    for (const service of page.services) {
+      if (seen.has(service.id)) throw new Error();
+      seen.add(service.id);
+      if (service.enabled && service.private.configured && service.private.endpointMatches) {
+        if (!required || required.some((r) => r.endpoint === service.endpoint))
+          ids.push(service.id);
+        if (!required && ids.length === 8) return ids;
+      }
+    }
+    if (page.nextCursor && (!page.services.length || page.nextCursor === after)) throw new Error();
+    if (page.nextCursor) {
+      if (cursors.has(page.nextCursor)) throw new Error();
+      cursors.add(page.nextCursor);
+    }
+    after = page.nextCursor;
+  } while (after);
+  return ids;
+}
+
 export function useCloudAgent(
   status: string,
   prompt: string,
@@ -16,6 +71,7 @@ export function useCloudAgent(
   knowledge?: KnowledgeSelection,
   runId?: string,
   mcpServices: string[] = [],
+  skillName?: string,
 ) {
   const [listing, setListing] = useState<CloudListing | null>(null);
   const [prepared, setPrepared] = useState<CloudPreparation | null>(null);
@@ -29,6 +85,7 @@ export function useCloudAgent(
       : listing?.conversations?.some(
           (item) => item.id === listing.conversationId && item.archived,
         ) === true);
+  const previewBinding = useRef<string | undefined>(undefined);
   const locked = useRef(false);
   const sequence = useRef(0);
   const reads = useRef(0);
@@ -62,7 +119,23 @@ export function useCloudAgent(
           if (read !== reads.current || document.hidden || !refreshEnabled.current) continue;
           if (result.status !== 'accepted') throw new Error();
           const parsed = cloudListingSchema.parse(result.data);
-          setListing(parsed);
+          // 每次桥读取都有新的命令编号，内容相同则保留已有展示快照。
+          setListing((current) => {
+            if (!current) return parsed;
+            // 流式更新通常只改变最后一条，逐条比较完整内容以复用其余消息。
+            const { items, ...header } = parsed;
+            const { items: previous, ...before } = current;
+            let changed = items.length !== previous.length;
+            const next = items.map((item, index) => {
+              const old = previous[index];
+              if (old && JSON.stringify(old) === JSON.stringify(item)) return old;
+              changed = true;
+              return item;
+            });
+            before.commandId = header.commandId;
+            if (!changed && JSON.stringify(before) === JSON.stringify(header)) return current;
+            return { ...header, items: next };
+          });
         } catch {
           if (read === reads.current && !document.hidden && refreshEnabled.current) {
             setListing(
@@ -131,7 +204,7 @@ export function useCloudAgent(
     return () => {
       sequence.current += 1;
     };
-  }, [status, prompt, selectionKey, knowledgeKey, runId, mcpKey]);
+  }, [status, prompt, selectionKey, knowledgeKey, runId, mcpKey, skillName]);
 
   useEffect(
     () => () => {
@@ -151,6 +224,32 @@ export function useCloudAgent(
     const request = ++sequence.current;
     let sending = false;
     try {
+      let selection: ReturnType<typeof loadSkillSelection> | undefined;
+      if (skillName) {
+        try {
+          selection = loadSkillSelection(skillName, prompt);
+        } catch (error) {
+          setError(error instanceof Error ? error.message : '无法加载技能。');
+          return false;
+        }
+      }
+      const outgoing = selection?.prompt ?? prompt;
+      const plugin = selection?.plugin;
+      const required = plugin?.requires;
+      const requestedMcpServices =
+        mcpServices.length || !getAutoMcpSelection() || required?.length === 0
+          ? mcpServices
+          : await readAutomaticMcpServices(required, () => request === sequence.current);
+      if (request !== sequence.current) return false;
+      if (required && requestedMcpServices.length !== required.length) {
+        setError(
+          required.length
+            ? '请在插件页配置并授权所需服务，再手动选择或开启自动选用。需要 ' +
+                required.map((r) => new URL(r.endpoint).hostname).join('、')
+            : '此技能无需工具，请取消手选插件或跳过技能。',
+        );
+        return false;
+      }
       // 旧版历史不拼成会话；首次发送时创建独立会话，当前输入保留。
       let conversationId = listing.conversationId;
       if (conversationId === null) {
@@ -163,12 +262,12 @@ export function useCloudAgent(
         if (!conversationId) throw new Error();
       }
       const result = await sendNativeCommand('cloud.prepare', {
-        prompt,
+        prompt: outgoing,
         ...(conversationId ? { conversationId } : {}),
         memoryRefs,
         ...(knowledge ? { knowledge } : {}),
         ...(runId ? { runId } : {}),
-        ...(mcpServices.length ? { mcpServices } : {}),
+        ...(requestedMcpServices.length ? { mcpServices: requestedMcpServices } : {}),
       });
       if (result.status !== 'accepted') throw new Error();
       const value = cloudPreparationSchema.parse(result.data);
@@ -177,24 +276,33 @@ export function useCloudAgent(
         return;
       }
       if (
-        value.prompt !== prompt ||
+        value.prompt !== outgoing ||
         value.origin !== listing.origin ||
         value.conversation?.id !== (conversationId ?? undefined) ||
         value.runSummary?.runId !== runId ||
-        JSON.stringify(value.mcpServices?.map(({ id }) => id) ?? []) !== mcpKey ||
+        JSON.stringify(value.mcpServices?.map(({ id }) => id) ?? []) !==
+          JSON.stringify(requestedMcpServices) ||
         JSON.stringify(value.knowledge) !== knowledgeKey ||
         JSON.stringify(value.memories.map(({ id, version }) => ({ id, version }))) !== selectionKey
       ) {
         void sendNativeCommand('cloud.discard', { token: value.token }).catch(() => undefined);
         throw new Error();
       }
+      if (required && !matchesScope(required, value.mcpServices)) {
+        void sendNativeCommand('cloud.discard', { token: value.token }).catch(() => undefined);
+        setError('工具范围与技能声明不一致，未发送。请在插件页核对地址、工具和权限，或跳过技能。');
+        return false;
+      }
+      previewBinding.current = JSON.stringify(plugin);
       token.current = value.token;
       if (
+        !skillName &&
         listing.chatAuthorized === true &&
+        value.conversation?.version !== 'conversation_v2' &&
         conversationId &&
         !memoryRefs.length &&
         !runId &&
-        !mcpServices.length
+        !requestedMcpServices.length
       ) {
         // 原生仍须校验持续授权和预览快照；不能由 Web 绕过额外数据授权。
         reads.current++;
@@ -314,6 +422,20 @@ export function useCloudAgent(
       (name === 'cloud.confirm' && !token.current)
     )
       return false;
+    if (name === 'cloud.confirm' && skillName) {
+      try {
+        const current = loadSkillSelection(skillName, prompt);
+        if (
+          current.prompt !== prepared?.prompt ||
+          JSON.stringify(current.plugin) !== previewBinding.current
+        )
+          throw Error();
+      } catch {
+        discard();
+        setError('技能已变化，请重新预览或跳过技能。');
+        return false;
+      }
+    }
     locked.current = true;
     setWorking(true);
     setError('');

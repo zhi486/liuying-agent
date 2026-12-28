@@ -50,10 +50,21 @@
   --radius-pill: 999px;
   --radius-circle: 50%;
   --radius-none: 0;
+  --radius-input-pill: var(--radius-pill);
+  /* 保留原版跑步成绩单的圆角和随字号变化的比例。 */
+  --radius-scorecard: var(--radius-scale-10);
+  --radius-scorecard-preview: 0.65rem;
+  --radius-scorecard-metric: 0.72rem;
+  --radius-scorecard-sync: 0.66rem;
+  --radius-scorecard-coach: 0.78rem;
+  --radius-scorecard-notice: 0.8rem;
+  --radius-scorecard-action: 0.74rem;
   --control-min: 2.75rem;
   --back-control-size: max(44px, var(--control-min));
   --back-icon-size: 20px;
   --blur-glass: 18px;
+  --radius-sheet: 24px;
+  --blur-sheet: 16px;
   --ease-out: cubic-bezier(0.2, 0.75, 0.2, 1);
   --motion-menu: 240ms;
   --motion-check: 200ms;

@@ -171,4 +171,19 @@ class ConversationSummaryHttpClientTest {
         }
         assertEquals(responses.size, server.requestCount)
     }
+    @Test fun 云端撤回只发送原请求键且仅接受已撤回回执() = runBlocking {
+        server.enqueue(reply(receipt("withdrawn")))
+        val result = client.withdraw(identity, snapshot)
+        assertEquals("withdrawn", result.state)
+        assertEquals(7L, result.usage?.inputTokens)
+        assertNull(result.acceptedSummary(candidate))
+        val request = requireNotNull(server.takeRequest(2, TimeUnit.SECONDS))
+        assertEquals("POST", request.method)
+        assertEquals("/v1/agent/summaries/$id/withdraw", request.path)
+        assertEquals(hash, request.getHeader("X-Agent-Summary-Fingerprint"))
+        assertEquals(0L, request.bodySize)
+        server.enqueue(reply(receipt("completed")))
+        assertTrue(runCatching { client.withdraw(identity, snapshot) }.isFailure)
+        assertEquals(2, server.requestCount)
+    }
 }

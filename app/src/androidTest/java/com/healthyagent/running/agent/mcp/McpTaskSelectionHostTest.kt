@@ -40,10 +40,11 @@ class McpTaskSelectionHostTest {
         }))) })
         put("grants", JsonArray(listOf(buildJsonObject { put("name", "notes.search"); put("mode", "read"); put("modelName", "mcp_${id.replace("-", "")}_0") })))
     }
+    private var syntheticDirectory: (suspend (String) -> JsonObject)? = null
     private val management = object : McpManagementApi {
         override suspend fun getService(identity: CloudTaskIdentity, id: String, summaryOnly: Boolean): JsonObject {
             check(!summaryOnly)
-            return service
+            return syntheticDirectory?.invoke(id) ?: service
         }
         override suspend fun listServices(identity: CloudTaskIdentity, after: String?): JsonObject = error("不得发现其他服务")
         override suspend fun changeService(identity: CloudTaskIdentity, id: String?, action: String, body: JsonObject): JsonObject = error("不得更改权限")
@@ -74,6 +75,99 @@ class McpTaskSelectionHostTest {
         host = CloudAgentService(database, { identity }, { api }, scope, now = { 1000 }, chatConsent = chatConsent, mcpRunner = runner)
     }
     @After fun teardown() { scope.cancel(); database.close() }
+
+    @Test fun coordinationProbe() = runBlocking {
+        val consent = com.healthyagent.running.agent.memory.MemoryToolConsent({ chatStored }, { chatStored = it })
+        consent.set(identity, consent.context(identity), true, true)
+        val memoryHost = CloudAgentService(database, { identity }, { api }, scope, memoryConsent = consent)
+        val expected = consent.context(identity)
+        val ids = listOf(revision, id)
+        val other = McpPrivateSlot(identity, revision)
+        val endpoint2 = "https://other.example.com/mcp"
+        privateConfig.save(other, privateConfig.status(other).context, McpEndpoint.parse(endpoint2), McpBearer("synthetic-only"))
+        val second = Json.parseToJsonElement(service.toString().replace(id, revision)
+            .replace(id.replace("-", ""), revision.replace("-", "")).replace(endpoint, endpoint2)).jsonObject
+        val reads = java.util.concurrent.atomic.AtomicInteger()
+        syntheticDirectory = { key ->
+            reads.incrementAndGet()
+            delay(if (key == id) 40 else 60)
+            if (key == id) service else second
+        }
+        val client = object : McpTaskApi {
+            override suspend fun taskConfirmation(context: McpTaskContext): McpTaskInvocation? = null
+            override suspend fun takeTaskExchange(context: McpTaskContext): McpTaskDelivery? = error("不得派发")
+            override suspend fun replyTaskExchange(context: McpTaskContext, delivery: McpTaskDelivery, reply: JsonObject) = error("不得回复")
+            override suspend fun decideTaskInvocation(context: McpTaskContext, invocation: McpTaskInvocation, decision: String) = error("不得批准")
+            override suspend fun closeTaskMcp(context: McpTaskContext) = Unit
+        }
+        val runner = McpTaskRunner({ identity }, privateConfig, { client }, { management }, { error("不得确认") }, now = { 1000L })
+        runner.setForeground(true)
+        val config = runner.selection(identity, ids).configuration
+        val intent = CloudTaskIntent.confirm(identity, "合成技能问题", true, 1000).copy(
+            submissionAttempted = true, conversationId = id, mcpToolsJson = config.wire().toString(),
+            conversationJson = """{"version":"conversation_v1","id":"$id","approved":true,"messages":[]}""")
+        val receipt = CloudTaskReceipt(intent.clientRequestId, revision, "running", null, 1000, 31000, 1000, "none", null, false, null)
+        repeat(9) { round ->
+            val start = System.nanoTime()
+            repeat(10) {
+                val row = data(memoryHost.handle("cloud.memoryAuthorization", buildJsonObject {}))
+                check(row["context"] == JsonPrimitive(expected) && row["enabled"] == JsonPrimitive(true) &&
+                    row["factsAllowed"] == JsonPrimitive(true))
+            }
+            val middle = System.nanoTime()
+            runner.run(intent, receipt) { refresh ->
+                intent to if (refresh) receipt.copy(status = "completed") else receipt
+            }
+            val end = System.nanoTime()
+            assertEquals(2 + 4 * (round + 1), reads.get())
+            android.util.Log.i("CoordPerf", "round=$round grant=${(middle-start)/10000} mcp=${(end-middle)/1000}")
+        }
+        consent.set(identity, expected, false)
+        assertEquals(JsonPrimitive(false), data(memoryHost.handle("cloud.memoryAuthorization", buildJsonObject {}))["enabled"])
+    }
+
+    @Test fun 多插件与五条记忆预览保序且不派发() = runBlocking {
+        val dao = database.memoryDao()
+        val refs = List(5) { index ->
+            val key = java.util.UUID.randomUUID().toString()
+            dao.create("local", key, "合成记忆$index", 1000)
+            com.healthyagent.running.agent.memory.MemoryRef(key, 1)
+        }.reversed()
+        val ids = listOf(revision, id)
+        val other = McpPrivateSlot(identity, revision)
+        val second = "https://other.example.com/mcp"
+        privateConfig.save(other, privateConfig.status(other).context, McpEndpoint.parse(second), McpBearer("synthetic-only"))
+        val reads = java.util.concurrent.atomic.AtomicInteger()
+        syntheticDirectory = { key ->
+            reads.incrementAndGet()
+            delay(if (key == id) 40 else 60)
+            if (key == id) service else Json.parseToJsonElement(
+                service.toString().replace(id, revision).replace(id.replace("-", ""), revision.replace("-", "")).replace(endpoint, second)
+            ).jsonObject
+        }
+        val conversation = database.conversationDao().create(identity, 1000)
+        val body = buildJsonObject {
+            put("prompt", "合成预览"); put("conversationId", conversation.id)
+            put("memoryRefs", JsonArray(refs.map { ref -> buildJsonObject { put("id", ref.id); put("version", ref.version) } }))
+            put("mcpServices", JsonArray(ids.map { JsonPrimitive(it) }))
+            put("knowledge", buildJsonObject {
+                put("library", "health"); put("allowSpoilers", false); put("version", "curated_knowledge_v1")
+            })
+        }
+        repeat(7) { round ->
+            val start = System.nanoTime()
+            repeat(20) { assertEquals(refs.map { it.id }, dao.selected("local", refs).items.map { it.id }) }
+            val middle = System.nanoTime()
+            val preview = data(host.handle("cloud.prepare", body))
+            val end = System.nanoTime()
+            assertEquals(ids, preview.getValue("mcpServices").jsonArray.map { it.jsonObject.getValue("id").jsonPrimitive.content })
+            assertEquals(refs.map { it.id }, preview.getValue("memories").jsonArray.map { it.jsonObject.getValue("id").jsonPrimitive.content })
+            assertEquals(body["knowledge"], preview["knowledge"])
+            assertEquals(2 * (round + 1), reads.get())
+            android.util.Log.i("PreviewPerf", "$round memoryUs=${(middle - start) / 20000} previewUs=${(end - middle) / 1000}")
+        }
+        assertTrue(database.cloudIntentDao().page(identity, 0, 20).isEmpty())
+    }
 
     @Test fun 预览不保存任务确认后只保存原生版本引用() = runBlocking {
         val preview = prepare()

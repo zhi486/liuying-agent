@@ -10,12 +10,11 @@ import { usePageTransition } from './usePageTransition';
 
 const pageTitles: Record<string, string> = {
   '/settings': '设置',
-  '/memories': '我的记忆',
   '/history': '跑步记录',
   '/history/demo': '模拟跑步记录',
   '/settings/usage': '账单与用量',
   '/settings/chat': '聊天授权',
-  '/settings/plugins': 'MCP 插件',
+  '/settings/plugins': '插件',
   '/settings/notices': '用户须知',
 };
 
@@ -68,6 +67,7 @@ export function AppLayout() {
   }, [isAgent, isRun]);
   const showRunLink =
     location.pathname !== '/run' &&
+    !/^\/settings\/?$/.test(location.pathname) &&
     (sessionState === 'running' || sessionState === 'paused' || sessionState === 'preparing');
   return (
     <div
@@ -109,7 +109,7 @@ export function AppLayout() {
           />
         </nav>
       )}
-      {location.pathname !== '/agent' && !isRun && (
+      {location.pathname !== '/agent' && !isRun && pageHeader && (
         <header className={pageHeader?.compact ? 'app-header app-header-compact' : 'app-header'}>
           {pageHeader?.title ? (
             <h1 id="app-page-title" className="app-header-title">

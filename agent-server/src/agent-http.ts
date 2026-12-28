@@ -4,7 +4,8 @@ import { parseMcpTaskPayload, type McpTaskAction } from './mcp-task-contracts.ts
 import { eventCursor, TASK_EVENTS_VERSION } from './task-events.ts';
 
 export type AgentRoute =
-  | { kind: 'submit'; input: unknown; streaming?: true }
+  | { kind: 'capabilities' }
+  | { kind: 'submit'; input: unknown; streaming?: true; extendedMcpDeadline?: true }
   | { kind: 'events'; id: string; after: number }
   | { kind: 'memory'; id: string; reply?: NativeMemoryReply }
   | { kind: 'mcp'; id: string; action: McpTaskAction; input?: unknown }
@@ -45,11 +46,16 @@ export async function readBody(request: Request, limit: number): Promise<Uint8Ar
   }
 }
 
-export async function parseHttpRequest(request: Request): Promise<AgentRoute> {
+export async function parseHttpRequest(request: Request, conversationV2Enabled = false): Promise<AgentRoute> {
   const url = new URL(request.url);
   if (url.protocol !== 'https:' || url.search || url.hash || url.username || url.password)
     throw new CloudError('invalid_request');
   if (request.headers.has('content-encoding')) throw new BodyError(415);
+  if (url.pathname === '/v1/agent/capabilities') {
+    if (request.method !== 'GET') throw new CloudError('invalid_request');
+    await readBody(request, 0);
+    return { kind: 'capabilities' };
+  }
   const purge = /^\/v1\/agent\/requests\/([^/]+)\/purge$/.exec(url.pathname);
   if (purge) {
     if (request.method !== 'POST') throw new CloudError('invalid_request');
@@ -103,10 +109,15 @@ export async function parseHttpRequest(request: Request): Promise<AgentRoute> {
     let value: unknown;
     try { value = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes)); }
     catch { throw new CloudError('invalid_request'); }
-    parseSubmission(value);
+    const { task } = parseSubmission(value);
+    if (task.conversation?.version === 'conversation_v2' && !conversationV2Enabled)
+      throw new CloudError('invalid_request');
     const streaming = request.headers.get('X-Agent-Stream');
     if (streaming !== null && streaming !== TASK_EVENTS_VERSION) throw new CloudError('invalid_request');
-    return { kind: 'submit', input: value, ...(streaming ? { streaming: true as const } : {}) };
+    const deadlineCapability = request.headers.get('X-Agent-Mcp-Deadline');
+    if (deadlineCapability !== null && deadlineCapability !== 'mcp_deadline_v1') throw new CloudError('invalid_request');
+    return { kind: 'submit', input: value, ...(streaming ? { streaming: true as const } : {}),
+      ...(deadlineCapability ? { extendedMcpDeadline: true as const } : {}) };
   }
   const match = /^\/v1\/agent\/(tasks|requests)\/([^/]+)(?:\/(cancel|withdraw|acknowledge))?$/.exec(url.pathname);
   if (!match || (match[1] === 'requests' && match[3])) throw new CloudError('not_found');

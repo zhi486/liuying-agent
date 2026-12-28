@@ -3,6 +3,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useBridgeStore } from '../../bridge/bridgeStore';
 import type { CloudListing } from '../../bridge/cloudAgent';
 import { useCloudAgent } from './useCloudAgent';
+import mcpFixture from '../../../../contracts/mcp-phone-v1/settings.json';
+import { setAutoMcpSelection } from '../settings/autoMcpSelection';
 
 const send = vi.hoisted(() => vi.fn());
 vi.mock('../../bridge/bridgeStore', async (original) => ({
@@ -76,6 +78,103 @@ afterEach(() => {
   hidden.mockRestore();
 });
 
+it.each(['状态', '首页', '身份变化', '正常翻页'])(
+  '自动选用插件时只为有效请求继续读取目录：%s',
+  async (phase) => {
+    const initial = deferred();
+    const pending = deferred();
+    const page = {
+      ...mcpFixture.list,
+      nextCursor: requestId,
+      services: mcpFixture.list.services.map((row) => ({ ...row, enabled: false })),
+    };
+    send.mockImplementation((name: string, args: { after?: string }) => {
+      if (name === 'cloud.list') return initial.promise;
+      if (name === 'mcp.status')
+        return phase === '状态' ? pending.promise : Promise.resolve(accepted(mcpFixture.status));
+      if (name === 'mcp.list') {
+        if (args.after)
+          return Promise.resolve(accepted({ ...page, services: [], nextCursor: null }));
+        if (phase === '首页') return pending.promise;
+        return Promise.resolve(
+          accepted(phase === '身份变化' ? { ...page, identityToken: 'b'.repeat(64) } : page),
+        );
+      }
+      return Promise.resolve({ status: 'rejected' });
+    });
+    const hook = renderHook((draft) => useCloudAgent('ready', draft, []), { initialProps: prompt });
+    const key = 'liuying.mcp.auto-select';
+    const original = localStorage.getItem(key);
+    try {
+      setAutoMcpSelection(true);
+      await settle(initial, snapshot(undefined, '历史回答'));
+      let result!: ReturnType<typeof hook.result.current.prepare>;
+      await act(async () => {
+        result = hook.result.current.prepare();
+      });
+      if (phase === '状态' || phase === '首页') {
+        hook.rerender('已修改的问题');
+        await act(async () =>
+          pending.resolve(accepted(phase === '状态' ? mcpFixture.status : page)),
+        );
+      }
+      await result;
+      const calls = send.mock.calls.map(([name]) => name);
+      expect(calls.filter((name) => name === 'mcp.status')).toHaveLength(1);
+      expect(calls.filter((name) => name === 'mcp.list')).toHaveLength(
+        phase === '状态' ? 0 : phase === '正常翻页' ? 2 : 1,
+      );
+      expect(calls.includes('cloud.prepare')).toBe(phase === '正常翻页');
+      expect(calls).not.toContain('cloud.send');
+    } finally {
+      hook.unmount();
+      if (original === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, original);
+    }
+  },
+);
+
+it('流式刷新复用未变历史，同时更新草稿和历史操作状态', async () => {
+  const reads = Array.from({ length: 3 }, deferred);
+  let i = 0;
+  send.mockImplementation(() => reads[i++].promise);
+  const hook = mount();
+  for (const [index, read] of reads.entries()) {
+    if (index) notify();
+    const next = snapshot(index ? '第二段' : '第一段');
+    next.items.push({
+      ...snapshot(undefined, '历史回答').items[0],
+      requestId: nextConversationId,
+      busy: index === 2,
+    });
+    const previous = hook.result.current.listing?.items;
+    await settle(read, next);
+    const current = hook.result.current.listing?.items;
+    expect(current).toEqual(next.items);
+    if (index === 1) expect(current?.[1]).toBe(previous?.[1]);
+    if (index === 2) expect(current?.[0]).toBe(previous?.[0]);
+  }
+  hook.unmount();
+});
+
+it('同内容不同命令复用快照，草稿变化和授权撤销立即更新', async () => {
+  const reads = Array.from({ length: 4 }, deferred);
+  let i = 0;
+  send.mockImplementation(() => reads[i++].promise);
+  const hook = mount();
+  await settle(reads[0], snapshot('第一段'));
+  const original = hook.result.current.listing;
+  notify();
+  await settle(reads[1], { ...snapshot('第一段'), commandId: nextConversationId });
+  expect(hook.result.current.listing).toBe(original);
+  notify();
+  await settle(reads[2], snapshot('第二段'));
+  expect(hook.result.current.listing?.items[0]?.draftAnswer).toBe('第二段');
+  notify();
+  await settle(reads[3], { ...snapshot('第二段'), chatAuthorized: false });
+  expect(hook.result.current.listing?.chatAuthorized).toBe(false);
+  hook.unmount();
+});
 it('读取慢于连续通知时首个有效片段在终态前展示，读取单飞且合并后续通知', async () => {
   const reads = Array.from({ length: 3 }, deferred);
   let count = 0;

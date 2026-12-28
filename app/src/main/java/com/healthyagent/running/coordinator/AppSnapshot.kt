@@ -86,6 +86,7 @@ data class SessionSnapshot(
     val startedAt: String? = null,
     val targetPaceSecPerKm: Double? = null,
     val targetDistanceMeters: Double? = null,
+    val routePreview: List<RoutePreviewPoint> = emptyList(),
 )
 
 @Serializable
@@ -99,6 +100,9 @@ data class MetricsSnapshot(
     val hrZone: String? = null,
     val isDataFresh: Boolean? = null,
 )
+
+@Serializable
+data class RoutePreviewPoint(val x: Double, val y: Double)
 
 @Serializable
 data class CompletedRunSnapshot(
@@ -205,7 +209,33 @@ internal fun RunSession.toSnapshot(config: RunConfig): SessionSnapshot = Session
     startedAt = Instant.ofEpochMilli(startTimeMillis).toString(),
     targetPaceSecPerKm = config.targetPaceSecPerKm,
     targetDistanceMeters = config.targetDistanceMeters,
+    routePreview = routePreview(),
 )
+
+/** 只向本地界面提供路线形状，保留原生端的经纬度和时间戳。 */
+internal fun RunSession.routePreview(): List<RoutePreviewPoint> {
+    if (runState != RunState.RUNNING && runState != RunState.PAUSED) return emptyList()
+    val recent = routePoints.takeLast(96).filter { it.latitude.isFinite() && it.longitude.isFinite() }
+    if (recent.size < 2) return emptyList()
+    val first = recent.first()
+    val longitudeScale = kotlin.math.cos(Math.toRadians(first.latitude))
+    val offsets = recent.map {
+        val longitudeDelta = (it.longitude - first.longitude + 540.0) % 360.0 - 180.0
+        RoutePreviewPoint(longitudeDelta * longitudeScale, first.latitude - it.latitude)
+    }
+    val minX = offsets.minOf { it.x }
+    val minY = offsets.minOf { it.y }
+    val width = offsets.maxOf { it.x } - minX
+    val height = offsets.maxOf { it.y } - minY
+    val extent = maxOf(width, height)
+    if (extent <= 0.0) return emptyList()
+    return offsets.map {
+        RoutePreviewPoint(
+            x = (0.5 + (it.x - minX - width / 2) / extent).coerceIn(0.0, 1.0),
+            y = (0.5 + (it.y - minY - height / 2) / extent).coerceIn(0.0, 1.0),
+        )
+    }
+}
 
 internal fun MetricsFrame.toSnapshot(): MetricsSnapshot = MetricsSnapshot(
     heartRate = if (isHeartRateFresh) heartRateSmoothed ?: heartRate else null,

@@ -89,42 +89,150 @@ async function openSummary(page: Page, theme: string, empty = false) {
 }
 
 for (const theme of ['morning', 'night']) {
-  test(`${theme} 运动数据分段和两种区间详情可见且不溢出`, async ({ page }) => {
-    await page.setViewportSize({ width: theme === 'night' ? 320 : 393, height: 800 });
-    await openSummary(page, theme);
-    if (theme === 'night')
-      await page.evaluate(() => {
-        document.documentElement.style.fontSize = '20px';
+  for (const width of [320, 393]) {
+    for (const fontSize of [16, 20]) {
+      test(`${theme} ${width} ${fontSize}px 运动数据分段和两种区间详情可见且不溢出`, async ({
+        page,
+      }, testInfo) => {
+        await page.setViewportSize({ width, height: 800 });
+        await openSummary(page, theme);
+        await page.evaluate((size) => {
+          document.documentElement.style.fontSize = `${size}px`;
+        }, fontSize);
+        await expect(page.getByRole('button', { name: '查看跑步配速区间详情' })).toBeVisible();
+        const tableHeading = page.locator('table th').first();
+        await expect(tableHeading).toHaveCSS('font-weight', '400');
+        await page.evaluate(() =>
+          document.documentElement.style.setProperty('--weight-regular', '450'),
+        );
+        await expect(tableHeading).toHaveCSS('font-weight', '450');
+        await page.evaluate(() =>
+          document.documentElement.style.removeProperty('--weight-regular'),
+        );
+        await expect(tableHeading).toHaveCSS('font-weight', '400');
+        const caption = page.getByRole('button', { name: '查看跑步配速区间详情' });
+        await expect(caption).toHaveCSS('font-size', `${fontSize * 0.75}px`);
+        await page.evaluate(() =>
+          document.documentElement.style.setProperty('--text-caption', '17px'),
+        );
+        await expect(caption).toHaveCSS('font-size', '17px');
+        await expect(page.getByRole('button', { name: '查看分段详情', exact: true })).toHaveCSS(
+          'font-size',
+          '17px',
+        );
+        await page.evaluate(() => document.documentElement.style.removeProperty('--text-caption'));
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+          true,
+        );
+        await page.screenshot({
+          path: `build/run-summary-${theme}-${width}-${fontSize}.png`,
+          fullPage: true,
+        });
+        await page.getByRole('button', { name: '查看分段详情', exact: true }).click();
+        const splits = page.getByRole('dialog', { name: '分段详情', exact: true });
+        const splitClose = splits.getByRole('button', { name: '关闭分段详情' });
+        await expect(splitClose).toHaveCSS('width', '44px');
+        await page.evaluate(() =>
+          document.documentElement.style.setProperty('--icon-button-size', '48px'),
+        );
+        await expect(splitClose).toHaveCSS('width', '48px');
+        await expect(splitClose).toHaveCSS('height', '48px');
+        await page.evaluate(() =>
+          document.documentElement.style.removeProperty('--icon-button-size'),
+        );
+        await expect(splits.getByText('最快', { exact: true })).toBeVisible();
+        await expect(splits.getByText('17:00', { exact: true })).toBeVisible();
+        expect(await splits.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+        await page.screenshot({ path: `build/run-splits-${theme}-${width}-${fontSize}.png` });
+        await splits.getByRole('button', { name: '关闭分段详情' }).click();
+        for (const kind of ['配速', '心率']) {
+          const metricTab = page
+            .getByRole('group', { name: '曲线指标' })
+            .getByRole('button', { name: kind, exact: true });
+          await page.keyboard.press('Tab');
+          await metricTab.focus();
+          await expect(metricTab).toHaveCSS('outline-offset', '3px');
+          await page.evaluate(() =>
+            document.documentElement.style.setProperty('--focus-ring-offset', '5px'),
+          );
+          await expect(metricTab).toHaveCSS('outline-offset', '5px');
+          await page.evaluate(() =>
+            document.documentElement.style.removeProperty('--focus-ring-offset'),
+          );
+          await expect(metricTab).toHaveCSS('outline-offset', '3px');
+          await page
+            .getByRole('group', { name: '曲线指标' })
+            .getByRole('button', { name: kind, exact: true })
+            .click();
+          const trigger = page.getByRole('button', { name: `查看跑步${kind}区间详情` });
+          await trigger.click();
+          const dialog = page.getByRole('dialog', { name: `跑步${kind}区间`, exact: true });
+          const close = dialog.getByRole('button', { name: '关闭详情' });
+          await expect(close).toHaveCSS('width', '44px');
+          await page.evaluate(() =>
+            document.documentElement.style.setProperty('--icon-button-size', '48px'),
+          );
+          await expect(close).toHaveCSS('width', '48px');
+          await expect(close).toHaveCSS('height', '48px');
+          await page.evaluate(() =>
+            document.documentElement.style.removeProperty('--icon-button-size'),
+          );
+          await expect(dialog.getByText(`${kind}区间用时分布`)).toBeVisible();
+          await expect(dialog.getByText(`${kind}区间用时分布`)).toHaveCSS('font-weight', '400');
+          const contrast = await dialog
+            .locator('svg text')
+            .first()
+            .evaluate((element) => {
+              const foreground = getComputedStyle(element).fill;
+              const background = getComputedStyle(element.closest('dialog')!).backgroundColor;
+              const luminance = (color: string) => {
+                const values = color
+                  .match(/[\d.]+/g)!
+                  .slice(0, 3)
+                  .map(Number)
+                  .map((value) => {
+                    const channel = value / 255;
+                    return channel <= 0.04045
+                      ? channel / 12.92
+                      : ((channel + 0.055) / 1.055) ** 2.4;
+                  });
+                return values[0] * 0.2126 + values[1] * 0.7152 + values[2] * 0.0722;
+              };
+              const values = [luminance(foreground), luminance(background)].sort((a, b) => b - a);
+              const legends = Array.from(element.closest('dialog')!.querySelectorAll('span[style]'))
+                .filter((node) => (node as HTMLElement).style.color)
+                .map((node) => {
+                  const color = getComputedStyle(node).color;
+                  const levels = [luminance(color), luminance(background)].sort((a, b) => b - a);
+                  return {
+                    text: node.textContent,
+                    color,
+                    ratio: (levels[0] + 0.05) / (levels[1] + 0.05),
+                  };
+                });
+              return {
+                legends,
+                foreground,
+                background,
+                ratio: (values[0] + 0.05) / (values[1] + 0.05),
+                target: 4.5,
+              };
+            });
+          await testInfo.attach(`坐标文字对比度-${kind}`, {
+            body: JSON.stringify(contrast),
+            contentType: 'application/json',
+          });
+          expect(contrast.ratio).toBeGreaterThanOrEqual(contrast.target);
+          await dialog.getByRole('img').click({ position: { x: 120, y: 60 } });
+          await expect(dialog.getByRole('status')).toBeVisible();
+          expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+          await page.screenshot({ path: `build/run-${kind}-${theme}-${width}-${fontSize}.png` });
+          await page.keyboard.press('Escape');
+          await expect(trigger).toBeFocused();
+        }
       });
-    await expect(page.getByRole('button', { name: '查看跑步配速区间详情' })).toBeVisible();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-      true,
-    );
-    await page.screenshot({ path: `build/run-summary-${theme}.png`, fullPage: true });
-    await page.getByRole('button', { name: '查看分段详情', exact: true }).click();
-    const splits = page.getByRole('dialog', { name: '分段详情', exact: true });
-    await expect(splits.getByText('最快', { exact: true })).toBeVisible();
-    await expect(splits.getByText('17:00', { exact: true })).toBeVisible();
-    expect(await splits.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-    await page.screenshot({ path: `build/run-splits-${theme}.png` });
-    await splits.getByRole('button', { name: '关闭分段详情' }).click();
-    for (const kind of ['配速', '心率']) {
-      await page
-        .getByRole('group', { name: '曲线指标' })
-        .getByRole('button', { name: kind, exact: true })
-        .click();
-      const trigger = page.getByRole('button', { name: `查看跑步${kind}区间详情` });
-      await trigger.click();
-      const dialog = page.getByRole('dialog', { name: `跑步${kind}区间`, exact: true });
-      await expect(dialog.getByText(`${kind}区间用时分布`)).toBeVisible();
-      await dialog.getByRole('img').click({ position: { x: 120, y: 60 } });
-      await expect(dialog.getByRole('status')).toBeVisible();
-      expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-      await page.screenshot({ path: `build/run-${kind}-${theme}.png` });
-      await page.keyboard.press('Escape');
-      await expect(trigger).toBeFocused();
     }
-  });
+  }
 }
 
 test('旧记录不补造曲线、分段或缺失指标', async ({ page }) => {

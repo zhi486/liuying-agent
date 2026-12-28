@@ -16,124 +16,11 @@
   cursor: pointer;
 }
 
-.pausedPage .activeRunConsole {
-  background: #17171f;
-  border-radius: var(--radius-none);
-}
-.pausedPage [hidden] {
-  display: none;
-}
-.pausedDistance {
-  display: flex;
-  align-items: baseline;
-  gap: 0.6rem;
-  margin: 1.5rem 0;
-  color: #fff;
-}
-.pausedDistance strong {
-  font-size: 64px;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.2;
-  white-space: nowrap;
-}
-.pausedDistance span {
-  font-size: 0.8rem;
-  color: #ccc8ce;
-}
-.pausedMetrics {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1.5rem 0.75rem;
-  margin: 0 0 1rem;
-}
-.pausedMetrics > div {
-  display: flex;
-  flex-direction: column-reverse;
-  gap: 0.4rem;
-  min-width: 0;
-}
-.pausedMetrics dt {
-  font-size: 0.75rem;
-  color: #ccc8ce;
-}
-.pausedMetrics dd {
-  margin: 0;
-  color: #fff;
-  font-size: 1.5rem;
-  font-variant-numeric: tabular-nums;
-}
-.pausedMetrics small {
-  font-size: 0.65rem;
-}
-.pausedPage .activeRunControls {
-  display: flex;
-  justify-content: center;
-  gap: 1.75rem;
-  width: auto;
-  background: rgb(52 50 55 / 90%);
-  border-radius: var(--radius-sheet);
-  padding: 1.75rem 1.5rem 2rem;
-}
-.pausedPage .activeRunControls button {
-  position: relative;
-  width: 64px;
-  height: 64px;
-  min-height: 64px;
-  flex: none;
-  border-radius: var(--radius-circle);
-  background: var(--sport-accent);
-  color: var(--sport-accent-ink);
-  padding: 0;
-}
-.pausedPage .activeRunControls button span {
-  position: absolute;
-  top: calc(100% + 0.4rem);
-  color: #fff;
-  white-space: nowrap;
-}
-.pausedPage .activeRunControls button svg {
-  width: 24px;
-  height: 24px;
-}
-.pausedPage .activeRunControls button:last-child {
-  order: -1;
-  background: #ff7872;
-  color: #3d1716;
-  touch-action: none;
-  user-select: none;
-}
-.pausedPage .activeRunControls button:last-child::before {
-  content: '长按结束';
-  position: absolute;
-  bottom: calc(100% + 0.5rem);
-  color: #fff;
-  white-space: nowrap;
-  font-size: 0.7rem;
-}
-.pausedPage .activeRunControls button[data-holding='true']::after {
-  content: '';
-  position: absolute;
-  inset: 5px;
-  border: 3px solid white;
-  border-radius: var(--radius-circle);
-  animation: paused-hold 1.2s linear forwards;
-}
-@keyframes paused-hold {
-  from {
-    clip-path: inset(0 100% 0 0);
-  }
-  to {
-    clip-path: inset(0);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .pausedPage .activeRunControls button[data-holding='true']::after {
-    animation: none;
-  }
-}
-
 .readinessPage {
+  min-height: 100%;
   padding: 0;
+  background: #17171f;
+  color: #f8f7fa;
 }
 
 .previewBadge {
@@ -159,7 +46,7 @@
 }
 
 .readinessConsole {
-  --readiness-panel: var(--run-background, #17171f);
+  --readiness-panel: #17171f;
   --readiness-raised: #373442;
   --readiness-text: #f8f7fa;
   --readiness-muted: #b4b1bc;
@@ -189,7 +76,7 @@
   margin: 0;
   color: var(--readiness-text);
   font-size: clamp(1.35rem, 5vw, 1.65rem);
-  font-weight: 720;
+  font-weight: var(--weight-heading);
   letter-spacing: -0.02em;
   line-height: 1.3;
   text-wrap: balance;
@@ -245,7 +132,7 @@
   align-items: center;
   color: var(--readiness-accent);
   font-size: 0.7rem;
-  font-weight: 700;
+  font-weight: var(--weight-strong);
   text-decoration: none;
 }
 
@@ -297,7 +184,7 @@
   color: var(--readiness-text);
   font-family: var(--font-numeric);
   font-size: 0.8rem;
-  font-weight: 700;
+  font-weight: var(--weight-strong);
   font-variant-numeric: tabular-nums;
 }
 
@@ -436,24 +323,24 @@
 
 .readinessConnectionOrb:disabled {
   cursor: not-allowed;
-  opacity: 0.72;
+  color: var(--readiness-muted);
+  opacity: 1;
 }
 
 .readinessConnectionOrb[data-state='connected'] {
-  border-color: color-mix(in srgb, var(--readiness-accent) 58%, var(--readiness-line));
-  background: color-mix(in srgb, var(--readiness-accent) 14%, var(--readiness-raised));
-  color: var(--readiness-accent);
-  opacity: 1;
+  border-color: transparent;
+  background: var(--readiness-accent);
+  color: var(--sport-accent-ink);
 }
 
 .readinessStartOrb {
   border: 0;
-  background: var(--readiness-accent);
-  color: var(--readiness-accent-ink);
+  background: var(--brand-action-fill);
+  color: var(--brand-action-ink);
 }
 
 .readinessStartOrb:enabled:hover {
-  background: color-mix(in srgb, var(--readiness-accent) 84%, white);
+  filter: brightness(1.05);
 }
 
 .readinessStartOrb:disabled {
@@ -469,8 +356,8 @@
 
 .readinessConnectionOrb:focus-visible,
 .readinessStartOrb:focus-visible {
-  outline: 2px solid var(--readiness-accent);
-  outline-offset: 3px;
+  outline: var(--focus-ring-width) solid var(--readiness-accent);
+  outline-offset: var(--focus-ring-offset);
 }
 
 .readinessOrbGlyph {
@@ -498,6 +385,23 @@
   border-radius: var(--radius-notice);
   background: var(--readiness-danger-soft);
   color: var(--readiness-danger);
+}
+
+.readinessNav {
+  display: flex;
+  padding: 0.5rem 1rem 0.25rem;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-3);
+}
+
+.readinessNav > a + a {
+  display: inline-flex;
+  min-height: var(--control-min);
+  align-items: center;
+  color: var(--sport-accent);
+  font-weight: 650;
+  text-decoration: none;
 }
 
 .finishedIntro h2 {
@@ -781,44 +685,6 @@
   transform: translateX(-50%);
 }
 
-.dialogBackdrop {
-  position: fixed;
-  z-index: 40;
-  inset: 0;
-  display: grid;
-  place-items: end center;
-  padding: 1rem 1rem calc(env(safe-area-inset-bottom) + 1rem);
-  background: rgba(14, 25, 15, 0.72);
-  backdrop-filter: blur(10px);
-}
-
-.stopDialog {
-  width: min(100%, 31rem);
-  padding: 1.5rem;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-dialog);
-  background: var(--canvas-raised);
-  box-shadow: 0 1.5rem 4rem rgba(0, 0, 0, 0.46);
-}
-
-.stopDialog h2 {
-  margin: 0;
-  font-size: 1.45rem;
-}
-
-.stopDialog > p:not(:first-child) {
-  margin: 0.65rem 0 1.4rem;
-  color: var(--text-muted);
-  font-size: 0.8rem;
-  line-height: 1.6;
-}
-
-.stopDialog > div {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.75rem;
-}
-
 .finishedIntro {
   position: relative;
   padding-top: 1.3rem;
@@ -892,7 +758,7 @@
   margin: 0.45rem 0 0;
   font-family: var(--font-numeric);
   font-size: 0.76rem;
-  font-weight: 720;
+  font-weight: var(--weight-heading);
 }
 
 .syncStatus {
@@ -944,8 +810,7 @@
   }
 
   .readinessPage {
-    padding-right: 0;
-    padding-left: 0;
+    padding-inline: 0;
   }
 
   .readinessConsole {
@@ -956,31 +821,6 @@
 
   .readinessHeader {
     gap: 0.55rem;
-  }
-
-  .readinessStatusBadge {
-    padding-right: 0.5rem;
-    padding-left: 0.5rem;
-  }
-
-  .readinessTrackItem {
-    grid-template-columns: 2rem minmax(0, 1fr);
-    align-items: start;
-  }
-
-  .readinessTrackItem > em {
-    grid-column: 2;
-    justify-self: start;
-  }
-
-  .readinessActions {
-    gap: 0.65rem;
-  }
-
-  .readinessConnectionOrb,
-  .readinessStartOrb {
-    width: 4.25rem;
-    height: 4.25rem;
   }
 }
 
@@ -1028,7 +868,133 @@
   }
 }
 
-/* 第 09 组 A：跑中夜色驾驶舱 */
+.pausedPage .activeRunConsole {
+  background: #17171f;
+  border-radius: var(--radius-none);
+}
+
+.pausedPage [hidden] {
+  display: none;
+}
+
+.pausedDistance {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  margin: 1.5rem 0;
+  color: #fff;
+}
+
+.pausedDistance strong {
+  font-size: 64px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.pausedDistance span {
+  font-size: 0.8rem;
+  color: #ccc8ce;
+}
+
+.pausedMetrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.5rem 0.75rem;
+  margin: 0 0 1rem;
+}
+
+.pausedMetrics > div {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.pausedMetrics dt {
+  font-size: 0.75rem;
+  color: #ccc8ce;
+}
+
+.pausedMetrics dd {
+  margin: 0;
+  color: #fff;
+  font-size: 1.5rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.pausedMetrics small {
+  font-size: 0.65rem;
+}
+
+.pausedPage .activeRunControls {
+  display: flex;
+  justify-content: center;
+  gap: 1.75rem;
+  width: auto;
+  background: transparent;
+  padding: 1.25rem 1.5rem;
+}
+
+.pausedPage .activeRunControls button {
+  position: relative;
+  width: 64px;
+  height: 64px;
+  min-height: 64px;
+  flex: none;
+  border-radius: var(--radius-circle);
+  background: var(--sport-accent);
+  color: var(--sport-accent-ink);
+  padding: 0;
+}
+
+.pausedPage .activeRunControls button svg {
+  width: 24px;
+  height: 24px;
+}
+
+.pausedPage .activeRunControls button:last-child {
+  order: -1;
+  background: var(--run-paused-danger);
+  color: var(--run-paused-danger-ink);
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.activePage {
+  padding-top: 2.4rem;
+  padding-bottom: 8rem;
+}
+
+.activePlan {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.25rem 0.7rem;
+  margin-top: 1.1rem;
+  padding: 0.8rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.activePlan span {
+  grid-row: 1 / 3;
+  align-self: center;
+  padding: 0.35rem 0.6rem;
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 0.65rem;
+  font-weight: 760;
+}
+
+.activePlan strong {
+  font-size: 0.78rem;
+}
+
+.activePlan small {
+  color: var(--text-faint);
+  font-size: 0.62rem;
+}
 
 .activeConsolePage {
   display: flex;
@@ -1076,7 +1042,7 @@
   color: var(--active-run-text);
   font-family: var(--font-numeric);
   font-size: 0.78rem;
-  font-weight: 720;
+  font-weight: var(--weight-heading);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1117,7 +1083,7 @@
   gap: 0.25rem;
   padding: 0.28rem 0.5rem;
   border-radius: var(--radius-pill);
-  background: rgb(255 255 255 / 7%);
+  background: #ffffff12;
   color: var(--active-run-muted);
   font-size: 0.6rem;
   font-weight: 650;
@@ -1129,31 +1095,39 @@
 }
 
 .activeSourceRail > span[data-tone='warning'] {
-  background: rgb(255 174 107 / 12%);
+  background: #ffae6b1f;
   color: #ffc38f;
 }
 
-.activeSafetyAlert {
+.activeSafetyAlert,
+.finishedSafetyAlert {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: 0.55rem;
   padding: 0.7rem 0.75rem;
   border-radius: var(--radius-notice);
-  background: rgb(207 93 83 / 16%);
+  background: #cf5d5329;
   color: #ffc2bd;
 }
 
-.activeSafetyAlert > svg {
+.activeSafetyAlert {
+  color: var(--active-run-theme-danger);
+}
+
+.activeSafetyAlert > svg,
+.finishedSafetyAlert > svg {
   margin-top: 0.08rem;
 }
 
-.activeSafetyAlert strong {
+.activeSafetyAlert strong,
+.finishedSafetyAlert strong {
   font-size: 0.64rem;
 }
 
-.activeSafetyAlert p {
+.activeSafetyAlert p,
+.finishedSafetyAlert p {
   margin: 0.18rem 0 0;
-  color: #f1b5b0;
+  color: var(--run-safety-text);
   font-size: 0.66rem;
   line-height: 1.5;
 }
@@ -1163,7 +1137,7 @@
   flex-direction: column;
   gap: 0.12rem;
   padding: 0.35rem 0 0.18rem;
-  transition: opacity 160ms var(--ease-out);
+  transition: opacity 0.16s var(--ease-out);
 }
 
 .activePaceHero > span {
@@ -1189,7 +1163,7 @@
 
 .activePaceHero small {
   color: var(--active-run-muted);
-  font-size: 0.75rem;
+  font-size: var(--text-caption);
   font-weight: 680;
 }
 
@@ -1237,7 +1211,7 @@
 }
 
 .activeRunMetrics dt {
-  color: #9d9aa7;
+  color: var(--run-metric-caption);
   font-size: 0.58rem;
   font-weight: 650;
 }
@@ -1254,7 +1228,7 @@
 }
 
 .activeRunMetrics dd small {
-  color: #9d9aa7;
+  color: var(--run-metric-caption);
   font-size: 0.58rem;
   font-weight: 650;
 }
@@ -1271,7 +1245,7 @@
   position: absolute;
   inset: 0 auto 0 0;
   border-radius: inherit;
-  background: rgb(54 211 158 / 22%);
+  background: #36d39e38;
 }
 
 .activeZoneRail > div {
@@ -1296,7 +1270,7 @@
   overflow: hidden;
   color: #d8f5eb;
   font-size: 0.62rem;
-  font-weight: 700;
+  font-weight: var(--weight-strong);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1316,7 +1290,7 @@
 
 .activeCoachLine p {
   margin: 0;
-  color: #cfccd6;
+  color: var(--run-coach-text);
   font-size: 0.68rem;
   line-height: 1.5;
 }
@@ -1331,7 +1305,7 @@
 .activeRunNotice[data-tone='error'] {
   padding: 0.65rem 0.7rem;
   border-radius: var(--radius-notice);
-  background: rgb(207 93 83 / 16%);
+  background: #cf5d5329;
   color: var(--active-run-danger);
 }
 
@@ -1339,49 +1313,69 @@
   position: static;
   z-index: 18;
   margin: auto auto 0;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.55rem;
-  width: min(calc(100% - 2rem), 31rem);
+  display: flex;
+  justify-content: center;
+  gap: 1.75rem;
   padding: 0.55rem;
-  border-radius: var(--radius-card);
-  background: rgb(23 23 31 / 86%);
-  box-shadow: 0 1rem 2.4rem -1rem rgb(9 9 13 / 62%);
   transform: none;
-  backdrop-filter: blur(14px) saturate(1.12);
-  -webkit-backdrop-filter: blur(14px) saturate(1.12);
 }
 
 .activeRunControls button {
+  position: relative;
   display: inline-flex;
-  min-height: 3rem;
+  width: 64px;
+  height: 64px;
+  min-height: 64px;
   align-items: center;
   justify-content: center;
   gap: 0.38rem;
   border: 0;
   border-radius: var(--radius-circle);
-  background: rgb(255 255 255 / 10%);
-  color: #f8f7fa;
+  background: var(--sport-accent);
+  color: var(--sport-accent-ink);
   font: inherit;
   font-size: 0.72rem;
-  font-weight: 720;
+  font-weight: var(--weight-heading);
   cursor: pointer;
   transition:
-    background-color 140ms var(--ease-out),
-    transform 140ms var(--ease-out);
+    background-color 0.14s var(--ease-out),
+    transform 0.14s var(--ease-out);
 }
 
 .activeRunControls button:last-child {
-  background: rgb(207 93 83 / 18%);
-  color: #ffc2bd;
+  background: var(--run-paused-danger);
+  color: var(--run-paused-danger-ink);
 }
 
-.activeRunControls button:hover {
-  background: rgb(255 255 255 / 15%);
+.stopHoldRing {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  transform: rotate(-90deg);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  animation: stop-hold-progress 1.2s linear both;
 }
 
-.activeRunControls button:last-child:hover {
-  background: rgb(207 93 83 / 27%);
+.pausedPage .activeRunControls button .stopHoldRing {
+  width: 100%;
+  height: 100%;
+}
+
+@keyframes stop-hold-progress {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stopHoldRing {
+    animation-timing-function: steps(3, end);
+  }
 }
 
 .activeRunControls button:active {
@@ -1389,101 +1383,74 @@
 }
 
 .activeRunControls button:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: var(--focus-ring-width) solid var(--accent);
   outline-offset: 2px;
 }
 
-@media (max-width: 390px) {
-  .activeConsolePage {
-    padding-right: 0;
-    padding-left: 0;
-  }
+.activeRunStatus > span:not([data-paused]) {
+  animation: _active-run-signal_3ksej_1 1.8s var(--ease-out) infinite;
+}
 
+.activePaceHero,
+.activeRunControls button {
+  transition: none;
+}
+
+:global(.app-shell-run):has(.activeConsolePage) {
+  --run-background: #17171f;
+}
+.activeRunLayout {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+.activeRunTop {
+  display: grid;
+  justify-items: start;
+  gap: 1.5rem;
+}
+
+.activeRunTop > header {
+  width: 100%;
+}
+@media (max-width: 390px) {
   .activeRunConsole {
     gap: 0.68rem;
     padding: 0.9rem;
   }
-
-  .activeSourceRail > span {
-    padding-right: 0.42rem;
-    padding-left: 0.42rem;
-  }
-
-  .activeRunMetrics {
-    gap: 0.36rem;
-  }
-
-  .activeRunMetrics > div {
-    padding: 0.56rem 0.46rem;
-  }
-
-  .activeRunMetrics dd {
-    display: flex;
-    align-items: baseline;
-    gap: 0.18rem;
-    flex-wrap: wrap;
-    overflow: visible;
-    font-size: 0.9rem;
-    line-height: 1.15;
-    text-overflow: clip;
-    white-space: normal;
-  }
-
-  .activeRunMetrics dd small {
-    font-size: 0.52rem;
+  .pausedDistance strong {
+    font-size: clamp(2.8rem, 16vw, 4rem);
   }
 }
-
-@media (prefers-reduced-motion: no-preference) {
-  .activeRunStatus > span:not([data-paused]) {
-    animation: active-run-signal 1.8s var(--ease-out) infinite;
-  }
-
-  @keyframes active-run-signal {
-    0%,
-    100% {
-      box-shadow: 0 0 0 0 rgb(54 211 158 / 28%);
-    }
-    50% {
-      box-shadow: 0 0 0 0.28rem rgb(54 211 158 / 0%);
-    }
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .activePaceHero,
   .activeRunControls button {
     transition: none;
-  }
-
-  .activeRunStatus > span {
-    animation: none;
   }
 }
 
 /* 第 10 组 A：跑后冲线成绩单 */
 
 .finishedScorecardPage {
-  padding: 0 0 max(0.7rem, env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+}
+
+:global(.app-shell-run):has(.finishedScorecardPage) {
+  --run-background: #17171f;
 }
 
 .finishedScorecard {
-  --finished-text: #f8f7fa;
-  --finished-muted: #aaa7b4;
-  --finished-raised: #292733;
-  --finished-accent: var(--sport-accent);
-  --finished-danger: #ffc2bd;
   display: flex;
   width: min(100%, 31rem);
-  min-height: 0;
+  flex: 1 0 auto;
   margin: 0 auto;
   flex-direction: column;
   gap: 0.78rem;
-  padding: 1.1rem;
-  border-radius: var(--radius-none);
-  background: #17171f;
+  padding: 0.5rem 1rem 1.125rem;
+  background: transparent;
   color: var(--finished-text);
-  box-shadow: none;
 }
 
 .finishedScorecardHeader {
@@ -1513,7 +1480,7 @@
   margin: 0;
   padding: 0.55rem 0.65rem;
   border: 0;
-  border-radius: var(--radius-notice);
+  border-radius: var(--radius-scorecard-preview);
   background: rgb(255 255 255 / 7%);
   color: var(--finished-muted);
   font-size: 0.62rem;
@@ -1574,12 +1541,12 @@
 .finishedScoreGrid > div {
   min-width: 0;
   padding: 0.65rem 0.7rem;
-  border-radius: var(--radius-control-surface);
+  border-radius: var(--radius-scorecard-metric);
   background: var(--finished-raised);
 }
 
 .finishedScoreGrid dt {
-  color: #9d9aa7;
+  color: var(--run-metric-caption);
   font-size: 0.58rem;
   font-weight: 650;
 }
@@ -1606,7 +1573,7 @@
   align-items: center;
   gap: 0.42rem;
   padding: 0.38rem 0.56rem;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-scorecard-sync);
   background: #24232c;
   color: #bbb8c4;
   font-size: 0.62rem;
@@ -1630,12 +1597,12 @@
 }
 
 .finishedSyncRail > span[data-tone='loading'] i {
-  background: #ffc38f;
+  background: var(--run-status-warning);
 }
 
 .finishedSyncRail > span[data-tone='warning'] {
   background: rgb(207 93 83 / 17%);
-  color: #ffc2bd;
+  color: var(--finished-danger);
 }
 
 .finishedSyncRail > span[data-tone='warning'] i {
@@ -1647,24 +1614,9 @@
   grid-template-columns: auto minmax(0, 1fr);
   gap: 0.55rem;
   padding: 0.7rem 0.75rem;
-  border-radius: var(--radius-notice);
+  border-radius: var(--radius-scorecard-coach);
   background: rgb(207 93 83 / 16%);
   color: var(--finished-danger);
-}
-
-.finishedSafetyAlert > svg {
-  margin-top: 0.08rem;
-}
-
-.finishedSafetyAlert strong {
-  font-size: 0.64rem;
-}
-
-.finishedSafetyAlert p {
-  margin: 0.18rem 0 0;
-  color: #f1b5b0;
-  font-size: 0.66rem;
-  line-height: 1.5;
 }
 
 .finishedCoachStrip {
@@ -1673,7 +1625,7 @@
   align-items: start;
   gap: 0.55rem;
   padding: 0.7rem 0.76rem;
-  border-radius: var(--radius-notice);
+  border-radius: var(--radius-scorecard-notice);
   background: #24232c;
   color: var(--finished-accent);
 }
@@ -1690,7 +1642,7 @@
 
 .finishedCoachStrip p {
   margin: 0;
-  color: #cfccd6;
+  color: var(--run-coach-text);
   font-size: 0.66rem;
   line-height: 1.5;
 }
@@ -1704,7 +1656,7 @@
 
 .finishedNotice[data-tone='error'] {
   padding: 0.65rem 0.7rem;
-  border-radius: var(--radius-notice);
+  border-radius: var(--radius-scorecard-metric);
   background: rgb(207 93 83 / 16%);
   color: var(--finished-danger);
 }
@@ -1718,22 +1670,32 @@
 .finishedScorecardActions a,
 .finishedScorecardActions button {
   display: inline-flex;
-  min-height: 2.75rem;
+  min-height: var(--control-min);
   align-items: center;
   justify-content: center;
   gap: 0.3rem;
   border: 0;
-  border-radius: var(--radius-button);
+  border-radius: var(--radius-scorecard-action);
   font: inherit;
   font-size: 0.66rem;
-  font-weight: 720;
+  font-weight: var(--weight-heading);
   text-decoration: none;
   cursor: pointer;
 }
 
 .finishedReviewLink {
   background: var(--finished-accent);
-  color: #07291e;
+  color: var(--run-panel-accent-ink);
+}
+
+.finishedScorecardActions > button:enabled.finishedReviewLink {
+  background: var(--brand-action-fill);
+  color: var(--brand-action-ink);
+}
+
+.finishedScorecardActions > a.finishedReviewLink {
+  background: transparent;
+  color: var(--finished-accent);
 }
 
 .finishedScorecardActions > div {
@@ -1760,7 +1722,7 @@
 
 .finishedScorecardActions a:focus-visible,
 .finishedScorecardActions button:focus-visible {
-  outline: 2px solid var(--finished-accent);
+  outline: var(--focus-ring-width) solid var(--finished-accent);
   outline-offset: 2px;
 }
 
@@ -1788,4 +1750,49 @@
   .finishedScorecardActions button {
     transition: none;
   }
+}
+
+.liveRoute {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius-card);
+  background: var(--active-run-raised);
+  color: var(--active-run-text);
+}
+
+.liveRoute svg {
+  display: block;
+  width: 100%;
+  height: 9rem;
+}
+
+.liveRouteGrid {
+  fill: none;
+  stroke: var(--active-run-muted);
+  opacity: 0.25;
+}
+
+.liveRoute polyline {
+  fill: none;
+  stroke: var(--active-run-accent);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.liveRoute circle {
+  fill: var(--active-run-accent);
+  stroke: var(--active-run-text);
+  stroke-width: 2;
+}
+
+.liveRoute p {
+  position: absolute;
+  inset-block-end: var(--space-2);
+  inset-inline-start: var(--space-2);
+  margin: 0;
+  padding: var(--space-1);
+  border-radius: var(--radius-notice);
+  background: var(--run-background);
+  font-size: 0.72rem;
 }

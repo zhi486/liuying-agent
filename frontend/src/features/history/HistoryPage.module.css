@@ -35,10 +35,10 @@
   padding: 1.15rem 1.2rem 0.9rem;
   border: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
   border-radius: var(--radius-card);
-  background: #182321;
-  color: #f4f8f6;
+  background: var(--history-summary-surface);
+  color: var(--history-summary-text);
   text-decoration: none;
-  box-shadow: 0 0.65rem 1.6rem color-mix(in srgb, #15221f 16%, transparent);
+  box-shadow: inset 0 1px 0 var(--glass-border);
   transition:
     transform 160ms var(--ease-out),
     border-color 160ms var(--ease-out);
@@ -57,7 +57,7 @@
 .demoLink:focus-visible,
 .loadMore:focus-visible {
   outline: 3px solid var(--accent);
-  outline-offset: 3px;
+  outline-offset: var(--focus-ring-offset);
 }
 
 .latestRunHeading {
@@ -69,13 +69,13 @@
 }
 
 .latestRunLabel {
-  color: #c7ded6;
+  color: var(--history-summary-label);
   font-size: 0.82rem;
   font-weight: 680;
 }
 
 .latestRunHeading time {
-  color: #b8c8c2;
+  color: var(--history-summary-time);
   font-size: 0.72rem;
   text-align: right;
 }
@@ -96,7 +96,7 @@
 }
 
 .distanceLockup > span {
-  color: #c7d5d0;
+  color: var(--history-summary-unit);
   font-size: 0.9rem;
 }
 
@@ -120,7 +120,7 @@
 }
 
 .latestStats small {
-  color: #bbcbc5;
+  color: var(--history-summary-caption);
   font-size: 0.68rem;
   font-weight: 450;
 }
@@ -137,8 +137,8 @@
   min-height: 42px;
   align-items: center;
   justify-content: space-between;
-  color: #dce8e3;
-  font-size: 0.75rem;
+  color: var(--history-summary-action);
+  font-size: var(--text-caption);
 }
 
 .statePanel {
@@ -157,8 +157,8 @@
   max-width: 24rem;
   margin: 0.75rem 0 0;
   color: var(--text-muted);
-  font-size: 0.75rem;
-  line-height: 1.65;
+  font-size: var(--text-caption);
+  line-height: var(--leading-body);
 }
 
 .statePanel button {
@@ -178,8 +178,8 @@
 
 .sectionHeading h2 {
   margin: 0;
-  font-size: 1rem;
-  font-weight: 720;
+  font-size: var(--text-section-title);
+  font-weight: var(--weight-heading);
 }
 
 .sectionHeading > span {
@@ -226,7 +226,7 @@
 
 .runDate strong {
   font-family: var(--font-numeric);
-  font-size: 1rem;
+  font-size: var(--text-lg);
   font-variant-numeric: tabular-nums;
 }
 
@@ -245,7 +245,7 @@
 
 .runSummary strong {
   font-size: 0.86rem;
-  font-weight: 700;
+  font-weight: var(--weight-strong);
 }
 
 .runSummary small {
@@ -309,4 +309,18 @@
   .runPace {
     font-size: 0.72rem;
   }
+}
+
+.latestRunPlaceholder {
+  display: contents;
+}
+
+.latestRunPending :is(time, small, strong, .latestRunLabel, .distanceLockup > span) {
+  border-radius: var(--radius-input);
+  background: rgb(220 226 223 / 24%);
+  color: transparent;
+}
+
+.latestRunPending .latestRunAction {
+  visibility: hidden;
 }

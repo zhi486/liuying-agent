@@ -9,8 +9,8 @@ import kotlinx.serialization.json.*
 object CloudAgentCommands {
     fun validate(name: String, body: JsonObject) {
         when (name) {
-            "cloud.list", "cloud.configure", "cloud.newConversation", "cloud.memoryAuthorization", "cloud.retryConversationCleanup", "cloud.stopSpeech" -> require(body.isEmpty())
-            "cloud.chatConsent", "cloud.memoryConsent" -> {
+            "cloud.list", "cloud.summaryEstimates", "cloud.configure", "cloud.newConversation", "cloud.memoryAuthorization", "cloud.retryConversationCleanup", "cloud.stopSpeech" -> require(body.isEmpty())
+            "cloud.chatConsent", "cloud.memoryConsent", "cloud.summaryConsent" -> {
                 val facts = name == "cloud.memoryConsent" && body.containsKey("factsAllowed")
                 require(body.keys == setOf("identityToken", "enabled") + if (facts) setOf("factsAllowed") else emptySet())
                 require(text(body, "identityToken").matches(Regex("[0-9a-f]{64}")))

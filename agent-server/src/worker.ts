@@ -1,8 +1,11 @@
 import { RpcTarget } from 'cloudflare:workers';
 import { createDeviceAuth } from './device-auth.ts';
+import { attachment, type AttachmentProvider } from './attachments.ts';
+import { deepseekAttachments } from './deepseek-attachments.ts';
 import { createCloudTasks } from './cloud-tasks.ts';
-import { CloudError, type CloudTaskView } from './cloud-task-contracts.ts';
-import { parseHttpRequest, errorResponse, taskResponse } from './agent-http.ts';
+import { createSummaryUsage } from './summary-usage.ts';
+import { CloudError, uuid, type CloudTaskView } from './cloud-task-contracts.ts';
+import { parseHttpRequest, errorResponse, readBody, taskResponse } from './agent-http.ts';
 import { createRuntimeLifetime } from './runtime-lifetime.ts';
 import { runMaintenance } from './maintenance.ts';
 import { voiceInput } from './voice-input.ts';
@@ -62,16 +65,60 @@ export default {
       throw new Error('maintenance_unavailable');
     }
   },
-  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  async fetch(request: Request, env: Env & { ATTACHMENT_PROVIDER?: AttachmentProvider; ATTACHMENT_BACKEND?: string; CONVERSATION_V2_ENABLED?: string; SUMMARY_GENERATION_ENABLED?: string }, ctx: ExecutionContext): Promise<Response> {
     const pathname = new URL(request.url).pathname;
     if (pathname === '/v1/agent/mcp/discoveries' || pathname.startsWith('/v1/agent/mcp/discoveries/')) return phoneDiscovery(request, env, ctx);
     if (pathname === '/v1/agent/mcp' || pathname.startsWith('/v1/agent/mcp/')) return mcpManagement(request, { db: env.DB, phoneDiscovery: true });
     if (new URL(request.url).pathname === '/v1/agent/voice/stream') return upgradeFunAsr(request, env);
     if (new URL(request.url).pathname === '/v1/agent/voice') return voiceInput(request, env, fetch, voiceTokenCache);
     try {
-      const route = await parseHttpRequest(request);
+      if (pathname === '/v1/agent/attachments') {
+        try {
+          await createDeviceAuth({ db: env.DB }).authenticate(request.headers.get('Authorization') ?? '');
+        } catch (error) {
+          console.warn({ event: 'attachment_failed', stage: 'authentication' });
+          throw error;
+        }
+        const provider = env.ATTACHMENT_PROVIDER ?? (env.ATTACHMENT_BACKEND === 'deepseek' && env.DEEPSEEK_API_KEY
+          ? deepseekAttachments(env.DEEPSEEK_API_KEY) : undefined);
+        return await attachment(request, provider);
+      }
+      if (pathname === '/v1/agent/summaries' || pathname.startsWith('/v1/agent/summaries/')) {
+        if (env.SUMMARY_GENERATION_ENABLED !== 'true') throw new CloudError('not_found');
+        const authorization = request.headers.get('Authorization') ?? '';
+        const principal = await createDeviceAuth({ db: env.DB }).authenticate(authorization);
+        const usage = /^\/v1\/agent\/summaries\/([0-9a-f-]+)\/usage$/.exec(pathname);
+        if (usage) {
+          const url = new URL(request.url);
+          if (request.method !== 'GET' || url.protocol !== 'https:' || url.search || url.hash ||
+              url.username || url.password || request.headers.has('content-encoding'))
+            throw new CloudError('invalid_request');
+          await readBody(request, 0);
+          const estimate = await createSummaryUsage(env.DB).estimate(principal, uuid(usage[1]));
+          await createDeviceAuth({ db: env.DB }).authenticate(authorization);
+          return Response.json(estimate, { headers: { 'Cache-Control': 'no-store' } });
+        }
+        return await env.AGENT_RUNTIME.getByName(principal.ownerId).summary(request);
+      }
+      const conversationV2Enabled = env.CONVERSATION_V2_ENABLED === 'true';
+      const route = await parseHttpRequest(request, conversationV2Enabled);
       const authorization = request.headers.get('Authorization') ?? '';
+      // 查询不访问运行时，任务层负责认证及数据库执行时的设备复核。
+      if (route.kind === 'get' || route.kind === 'find') {
+        const tasks = createCloudTasks({ db: env.DB });
+        return taskResponse(await (route.kind === 'get'
+          ? tasks.get(authorization, route.id)
+          : tasks.findByRequest(authorization, route.id)));
+      }
       const principal = await createDeviceAuth({ db: env.DB }).authenticate(authorization);
+      if (route.kind === 'capabilities') {
+        return Response.json({ conversationVersions: conversationV2Enabled
+          ? ['conversation_v1', 'conversation_v2'] : ['conversation_v1'],
+          ...(env.SUMMARY_GENERATION_ENABLED === 'true' ? { summaryGeneration: 'summary_v1' } : {}),
+        }, {
+          headers: { 'Cache-Control': 'no-store' },
+        });
+      }
       if (route.kind === 'purge') {
         // 先持久化拒绝标记；DO 暂不可用时仍不能让迟到提交重新创建正文。
         await createCloudTasks({ db: env.DB }).purgeRequest(authorization, route.id);
@@ -116,7 +163,7 @@ export default {
             async accepted(task: CloudTaskView): Promise<void> { accepted(taskResponse(task, true)); }
           }
           const complete = Promise.resolve(env.AGENT_RUNTIME.getByName(principal.ownerId)
-            .execute(authorization, route.input, new ReceiptTarget(), route.streaming ?? false));
+            .execute(authorization, route.input, new ReceiptTarget(), route.streaming ?? false, route.extendedMcpDeadline ?? false));
           // 持有完整 RPC，而不是只持有早回执的竞争结果。
           ctx.waitUntil(complete.then(() => {}, () => {}));
           return await lifetime.wait(Promise.race([receipt, complete.then(reply => {
@@ -125,8 +172,7 @@ export default {
         } finally { lifetime.close(); }
       }
       const tasks = createCloudTasks({ db: env.DB });
-      const task = route.kind === 'find' ? await tasks.findByRequest(authorization, route.id)
-        : await tasks[route.kind](authorization, route.id);
+      const task = await tasks[route.kind](authorization, route.id);
       if (route.kind === 'cancel' || route.kind === 'withdraw' || route.kind === 'acknowledge') {
         const lifetime = createRuntimeLifetime();
         const notify = Promise.resolve().then(() => env.AGENT_RUNTIME.getByName(principal.ownerId)

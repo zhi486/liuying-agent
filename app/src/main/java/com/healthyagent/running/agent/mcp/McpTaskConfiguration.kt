@@ -3,6 +3,7 @@ package com.healthyagent.running.agent.mcp
 import com.healthyagent.running.agent.cloud.CloudTaskIntent
 import com.healthyagent.running.agent.cloud.CloudTaskReceipt
 import com.healthyagent.running.agent.cloud.CloudTaskResponse
+import com.healthyagent.running.agent.cloud.validCloudTaskDeadline
 import java.util.Collections
 import kotlinx.serialization.json.*
 
@@ -54,8 +55,7 @@ class McpTaskContext private constructor(
             require(intent.conversationId != null && intent.submissionAttempted && intent.pendingControl == null &&
                 receipt.clientRequestId == intent.clientRequestId && receipt.status in setOf("queued", "running") &&
                 receipt.confirmedControl == null && CloudTaskResponse.CLOUD_UUID.matches(receipt.cloudTaskId) &&
-                receipt.acceptedAtMillis in 0..9007199254710991L &&
-                receipt.deadlineAtMillis == receipt.acceptedAtMillis + 30000 && receipt.resultState == "none")
+                validCloudTaskDeadline(receipt.acceptedAtMillis, receipt.deadlineAtMillis) && receipt.resultState == "none")
             val configuration = requireNotNull(intent.mcpTools())
             require(selected.size == configuration.services.size)
             val snapshots = configuration.services.mapIndexed { index, reference ->

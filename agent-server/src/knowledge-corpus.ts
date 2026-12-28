@@ -1,4 +1,10 @@
-import type { KnowledgeDocument } from './knowledge.ts';
+import { createKnowledgeIndex, type KnowledgeDocument, type KnowledgeIndex } from './knowledge.ts';
+
+// 仅复用同一版本的公开语料。查询、剧透许可和有效期仍逐次判断。
+let index: KnowledgeIndex | undefined;
+export function curatedKnowledgeIndex(): KnowledgeIndex {
+  return index ??= createKnowledgeIndex(CURATED_KNOWLEDGE);
+}
 
 // 人工阅读官方来源后的简短中文摘要，不是全文或医学诊断规则。
 // 官网角色页正文已核实；身份与身世独立标记剧透，不作为现实健康依据。

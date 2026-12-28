@@ -84,8 +84,8 @@ export function AgentMcpPicker({ selected, onChange, disabled, scopeKey }: Props
 
   return (
     <fieldset className={styles.selectionFieldset} disabled={disabled || busy}>
-      <legend>本次可用插件{selected.length ? `（${selected.length}/8）` : ''}</legend>
-      <p>仅本次消息使用，需保持手机在前台。只读工具可自动调用，其余调用会展示参数让你确认。</p>
+      <legend>指定本次插件{selected.length ? `（${selected.length}/8）` : ''}</legend>
+      <p>留空时沿用插件设置。手动选中服务后，本次只使用所选服务。</p>
       <button type="button" onClick={() => void load()}>
         {busy ? '正在读取插件…' : listing ? '重新读取插件目录' : '读取可用插件'}
       </button>
@@ -125,7 +125,7 @@ export function AgentMcpPicker({ selected, onChange, disabled, scopeKey }: Props
         </button>
       )}
       <Link className={styles.onlineInfo} to="/settings/plugins">
-        管理 MCP 插件
+        管理插件
       </Link>
     </fieldset>
   );

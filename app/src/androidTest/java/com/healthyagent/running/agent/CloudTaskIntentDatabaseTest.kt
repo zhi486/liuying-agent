@@ -359,5 +359,5 @@ class CloudTaskIntentDatabaseTest {
     }
 
     private fun open(file: File) = Room.databaseBuilder(context, AgentDatabase::class.java, file.absolutePath)
-        .addMigrations(AgentDatabase.MIGRATION_1_2, AgentDatabase.MIGRATION_2_3, AgentDatabase.MIGRATION_3_4, AgentDatabase.MIGRATION_4_5, AgentDatabase.MIGRATION_5_6, AgentDatabase.MIGRATION_6_7, AgentDatabase.MIGRATION_7_8, AgentDatabase.MIGRATION_8_9, AgentDatabase.MIGRATION_9_10, AgentDatabase.MIGRATION_10_11, AgentDatabase.MIGRATION_11_12, AgentDatabase.MIGRATION_12_13, AgentDatabase.MIGRATION_13_14, AgentDatabase.MIGRATION_14_15, AgentDatabase.MIGRATION_15_16).build()
+        .addMigrations(AgentDatabase.MIGRATION_1_2, AgentDatabase.MIGRATION_2_3, AgentDatabase.MIGRATION_3_4, AgentDatabase.MIGRATION_4_5, AgentDatabase.MIGRATION_5_6, AgentDatabase.MIGRATION_6_7, AgentDatabase.MIGRATION_7_8, AgentDatabase.MIGRATION_8_9, AgentDatabase.MIGRATION_9_10, AgentDatabase.MIGRATION_10_11, AgentDatabase.MIGRATION_11_12, AgentDatabase.MIGRATION_12_13, AgentDatabase.MIGRATION_13_14, AgentDatabase.MIGRATION_14_15, AgentDatabase.MIGRATION_15_16, AgentDatabase.MIGRATION_16_17, AgentDatabase.MIGRATION_17_18).build()
 }

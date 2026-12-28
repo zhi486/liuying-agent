@@ -17,15 +17,15 @@
   border-radius: var(--radius-circle);
   background: var(--back-surface);
   color: var(--back-color);
-  box-shadow: 0 0.35rem 1rem color-mix(in srgb, var(--back-surface) 72%, transparent);
+  box-shadow: none;
   text-decoration: none;
   cursor: pointer;
   touch-action: manipulation;
 }
 
 .control.control[data-inverse] {
-  --back-surface: var(--run-background, var(--canvas));
-  --back-color: var(--sport-accent);
+  --back-surface: #111214;
+  --back-color: #f8f7fa;
   --back-border: rgb(255 255 255 / 24%);
   box-shadow: none;
 }

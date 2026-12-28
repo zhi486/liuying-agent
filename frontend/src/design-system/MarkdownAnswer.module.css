@@ -1,0 +1,30 @@
+.answer {
+  overflow-wrap: anywhere;
+  white-space: normal;
+  min-width: 0;
+}
+.answer :is(p, ol, ul, pre, blockquote, h1, h2, h3, h4, h5, h6) {
+  margin: 0;
+}
+.answer > * + * {
+  margin-top: var(--space-2);
+}
+.answer :is(ol, ul) {
+  padding-inline-start: 1.5em;
+}
+.answer :is(h1, h2, h3, h4, h5, h6) {
+  font-size: 1.1em;
+}
+.answer pre {
+  overflow-x: auto;
+  white-space: pre;
+  background: var(--canvas);
+  padding: var(--space-2);
+}
+.answer blockquote {
+  padding-inline-start: var(--space-2);
+  border-inline-start: 2px solid var(--line);
+}
+.answer p {
+  white-space: pre-line;
+}

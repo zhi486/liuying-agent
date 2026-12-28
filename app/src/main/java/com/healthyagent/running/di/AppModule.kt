@@ -100,8 +100,11 @@ val appModule = module {
         val configuration = get<CloudAgentConfiguration>()
         val credentials = get<CloudDeviceCredentials>()
         val runDao = get<RunSessionDao>()
+        val summaryConsent = CloudChatConsent.create(File(androidContext().noBackupFilesDir, "cloud-agent/summary-consent.json"), "conversation-summary")
         CloudAgentService(get(), configuration::read, { CloudTaskHttpClient(it.origin, credentials, streaming = true) },
             loadRunSummary = { id -> runDao.getSession(id)?.let(CloudRunSummary::from) }, chatConsent = get(), memoryConsent = get(), mcpRunner = get(),
+            summaryCredentials = credentials, summaryConsent = summaryConsent,
+            summaryGenerationAllowed = summaryConsent::enabled, summaryContextAllowed = summaryConsent::enabled,
             chatSpeech = get(), speechAllowed = {
                 val settings = get<AtomicReference<SettingsSnapshot>>().get()
                 settings.ttsEnabled && settings.fishApiKey.isNotBlank() && settings.fishReferenceId.isNotBlank() &&

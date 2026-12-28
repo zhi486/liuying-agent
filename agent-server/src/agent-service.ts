@@ -13,8 +13,7 @@ import { createD1Budget, type RateCard } from './budget.ts';
 import { createUsageReceipts } from './usage-receipts.ts';
 import { createDeepseekModel } from './deepseek.ts';
 import { runAgent } from './loop.ts';
-import { createKnowledgeIndex } from './knowledge.ts';
-import { CURATED_KNOWLEDGE } from './knowledge-corpus.ts';
+import { curatedKnowledgeIndex } from './knowledge-corpus.ts';
 import { taskCostEstimate } from './cost-estimate.ts';
 import { retainBackground, type WaitUntil } from './background.ts';
 import type { TaskEventPort } from './task-events.ts';
@@ -50,7 +49,7 @@ export function createAgentService(options: {
     const controller = new AbortController();
     const remaining = Math.min(
       task.deadlineAtMillis - timestamp(now),
-      30000 - (performance.now() - preparedAt),
+      task.deadlineAtMillis - task.acceptedAtMillis - (performance.now() - preparedAt),
     );
     if (remaining <= 0) throw new CloudError('unavailable');
     running.set(task.id, controller);
@@ -137,7 +136,7 @@ export function createAgentService(options: {
         {
           signal: controller.signal,
           timeoutMs,
-          ...(input.knowledge ? { knowledge: { index: createKnowledgeIndex(CURATED_KNOWLEDGE),
+          ...(input.knowledge ? { knowledge: { index: curatedKnowledgeIndex(),
             library: input.knowledge.library, allowSpoilers: input.knowledge.allowSpoilers } } : {}),
           ...(waitUntil ? { waitUntil } : {}),
           async checkExecution(signal) {
@@ -183,7 +182,7 @@ export function createAgentService(options: {
   }
 
   return {
-    prepare(authorization: unknown, input: unknown) {
+    prepare(authorization: unknown, input: unknown, extendedMcpDeadline = false) {
       return cloudOperation(async () => {
         // 在第一次 await 之前深度校验并冻结，不能捕获调用方事后可变摘要。
         const parsed = parseSubmission(input);
@@ -199,7 +198,7 @@ export function createAgentService(options: {
           ...(parsed.task.conversation ? { conversation: parsed.task.conversation } : {}),
           ...(parsed.task.memoryTools ? { memoryTools: parsed.task.memoryTools } : {}),
           ...(parsed.task.mcpTools ? { mcpTools: parsed.task.mcpTools } : {}),
-        });
+        }, extendedMcpDeadline);
         let used = false;
         return {
           task: structuredClone(accepted.task),

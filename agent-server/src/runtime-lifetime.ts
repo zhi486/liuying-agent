@@ -29,7 +29,7 @@ export function createRuntimeLifetime() {
   return {
     remaining,
     setRemaining(ms: number) {
-      if (accepted || remaining() <= 0 || !Number.isFinite(ms) || ms <= 0 || ms > 30000)
+      if (accepted || remaining() <= 0 || !Number.isFinite(ms) || ms <= 0 || ms > 60000)
         throw unavailable();
       accepted = true;
       end = performance.now() + ms;

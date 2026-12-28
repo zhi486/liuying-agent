@@ -133,6 +133,8 @@ object BridgeCodec {
         value.session.startedAt?.let(Instant::parse)
         requireNonNegative(value.session.targetPaceSecPerKm)
         requireNonNegative(value.session.targetDistanceMeters)
+        require(value.session.routePreview.size <= 96)
+        require(value.session.routePreview.all { it.x in 0.0..1.0 && it.y in 0.0..1.0 })
 
         require(value.metrics.heartRate == null || value.metrics.heartRate >= 0)
         require(value.dataQuality.gps in setOf("waiting", "fresh", "stale"))
@@ -191,9 +193,20 @@ object BridgeCodec {
 
         when (name) {
             "mcp.status", "mcp.list", "mcp.detail", "mcp.register", "mcp.configure", "mcp.revokePrivate", "mcp.disable", "mcp.approve", "mcp.discover", "mcp.recover", "mcp.endpoint", "mcp.remove" -> com.healthyagent.running.agent.mcp.McpManagementCommands.validate(name, body)
+            "attachment.pick" -> require(body.isEmpty())
+            "attachment.discard" -> {
+                requireExactKeys(body, setOf("token"))
+                requireCanonicalUuidV4(body.requiredString("token"))
+            }
+            "attachment.ask" -> {
+                requireExactKeys(body, setOf("token", "question", "approved"))
+                requireCanonicalUuidV4(body.requiredString("token"))
+                require(body.requiredString("question").trim().isNotEmpty() && body.requiredString("question").length <= 2000)
+                require(body["approved"] == kotlinx.serialization.json.JsonPrimitive(true))
+            }
             "voice.begin", "voice.status", "voice.finish", "voice.cancel" -> com.healthyagent.running.agent.voice.VoiceInputService.validate(name, body)
             "cloud.speak", "cloud.stopSpeech" -> CloudAgentCommands.validate(name, body)
-            "cloud.list", "cloud.configure", "cloud.prepare", "cloud.confirm", "cloud.send", "cloud.chatConsent", "cloud.memoryAuthorization", "cloud.memoryConsent", "cloud.discard", "cloud.recover", "cloud.cancel", "cloud.withdraw", "cloud.newConversation", "cloud.selectConversation", "cloud.renameConversation", "cloud.archiveConversation", "cloud.restoreConversation", "cloud.deleteConversation", "cloud.retryConversationCleanup" -> CloudAgentCommands.validate(name, body)
+            "cloud.list", "cloud.summaryEstimates", "cloud.configure", "cloud.prepare", "cloud.confirm", "cloud.send", "cloud.chatConsent", "cloud.summaryConsent", "cloud.memoryAuthorization", "cloud.memoryConsent", "cloud.discard", "cloud.recover", "cloud.cancel", "cloud.withdraw", "cloud.newConversation", "cloud.selectConversation", "cloud.renameConversation", "cloud.archiveConversation", "cloud.restoreConversation", "cloud.deleteConversation", "cloud.retryConversationCleanup" -> CloudAgentCommands.validate(name, body)
             "agent.submit", "agent.list", "agent.detail", "agent.cancel" -> AgentCommands.decode(name, body)
             "memory.exportBegin", "memory.exportStatus", "memory.exportCancel" -> MemoryExportCommands.decode(name, body)
             "memory.create", "memory.list", "memory.update", "memory.delete", "memory.preview", "memory.history", "memory.restore", "memory.document" -> MemoryCommands.decode(name, body)
@@ -442,6 +455,7 @@ private data class SessionWire(
     val startedAt: String?,
     val targetPaceSecPerKm: Double?,
     val targetDistanceMeters: Double?,
+    val routePreview: List<RoutePreviewPointWire> = emptyList(),
 )
 
 @Serializable
@@ -455,6 +469,9 @@ private data class MetricsWire(
     val hrZone: String?,
     val isDataFresh: Boolean?,
 )
+
+@Serializable
+private data class RoutePreviewPointWire(val x: Double, val y: Double)
 
 @Serializable
 private data class CompletedRunWire(

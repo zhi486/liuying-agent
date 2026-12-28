@@ -56,6 +56,7 @@ def _text(value):
 def _messages(request):
     streaming = request.get("stream") is True
     _object(request, ("model", "thinking", "stream", "max_tokens", "messages", "tools") +
+            (("tool_choice",) if request.get("tool_choice") == "none" else ()) +
             (("stream_options",) if streaming else ()))
     _require(request["model"] == LOCK["model"])
     _require(request["thinking"] == {"type": "disabled"} and (streaming or request["stream"] is False))

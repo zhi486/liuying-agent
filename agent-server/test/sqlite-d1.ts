@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import type { BudgetDatabase, BudgetResult, BudgetStatement } from '../src/d1.ts';
 
 // 只替代 D1 宿主：测试使用真实 SQLite 执行生产 SQL 和事务，不模拟预算结果。
-export function openBudgetDatabase(path = ':memory:', now?: () => number) {
+export function openBudgetDatabase(path = ':memory:', now?: () => number, applyMcpDeadline = true) {
   const sqlite = new DatabaseSync(path);
   // 仅替换测试宿主时钟；全部 SQL 条件、写入和事务仍由 SQLite 执行。
   if (now)
@@ -39,6 +39,18 @@ export function openBudgetDatabase(path = ':memory:', now?: () => number) {
   }
   sqlite.exec(readFileSync(new URL('../migrations/0004_agent_maintenance.sql', import.meta.url), 'utf8'));
   sqlite.exec(readFileSync(new URL('../migrations/0007_agent_request_purges.sql', import.meta.url), 'utf8'));
+  const taskSchema = sqlite.prepare("SELECT sql FROM sqlite_schema WHERE name = 'agent_cloud_tasks'").get();
+  if (applyMcpDeadline && !String(taskSchema?.sql).includes('accepted_at + 60000')) {
+    sqlite.exec(readFileSync(new URL('../migrations/0006_agent_mcp_invocations.sql', import.meta.url), 'utf8'));
+    sqlite.exec('BEGIN IMMEDIATE');
+    try {
+      sqlite.exec(readFileSync(new URL('../migrations/0008_agent_mcp_deadline.sql', import.meta.url), 'utf8'));
+      sqlite.exec('COMMIT');
+    } catch (error) {
+      sqlite.exec('ROLLBACK');
+      throw error;
+    }
+  }
   class Statement implements BudgetStatement {
     readonly sql: string;
     readonly values: (string | number | null)[];

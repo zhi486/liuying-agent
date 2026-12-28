@@ -10,7 +10,7 @@ import {
   Stop,
   Warning,
 } from '@phosphor-icons/react';
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 
 import { sendNativeCommand, useBridgeStore } from '../../bridge/bridgeStore';
@@ -20,14 +20,15 @@ import styles from './RunningPage.module.css';
 import { BackLink } from '../../design-system/BackControl';
 
 type RunPhase = 'idle' | 'running' | 'paused' | 'finished';
-type ReadinessTone = 'ready' | 'optional' | 'warning' | 'muted';
 
 const permissionSettingsGuide =
   '请到系统设置 > 应用 > 流萤 > 权限，开启位置信息；若使用 Keep B5，再允许附近的设备。';
 
+type ReadinessTone = 'ready' | 'optional' | 'warning' | 'muted';
+
 export function RunningPage() {
   const navigate = useNavigate();
-  const [dismissedRun, setDismissedRun] = useState(() => {
+  const [dismissedRun, setDismissedRun] = useState<string | null>(() => {
     try {
       return localStorage.getItem('liuying.completedRun.dismissed');
     } catch {
@@ -35,7 +36,7 @@ export function RunningPage() {
     }
   });
   const [previewPhase, setPreviewPhase] = useState<RunPhase>('idle');
-  const [confirmingStop, setConfirmingStop] = useState(false);
+  const [stopPending, setStopPending] = useState(false);
   const [commandError, setCommandError] = useState<string | null>(null);
   const [connectionPending, setConnectionPending] = useState(false);
   const [holdingStop, setHoldingStop] = useState(false);
@@ -45,8 +46,6 @@ export function RunningPage() {
     stopHoldTimer.current = null;
     setHoldingStop(false);
   };
-  const stopTriggerRef = useRef<HTMLButtonElement>(null);
-  const continueRunRef = useRef<HTMLButtonElement>(null);
   const bridgeStatus = useBridgeStore((state) => state.status);
   const bridgeSnapshot = useBridgeStore((state) => state.snapshot);
   const nativeSnapshot = bridgeStatus === 'ready' ? bridgeSnapshot : null;
@@ -58,24 +57,11 @@ export function RunningPage() {
         nativeSnapshot.completedRun?.endedAt,
       ])
     : null;
-  const nativePhase = nativeSnapshot ? toRunPhase(nativeSnapshot.session.state) : previewPhase;
+  const phase = nativeSnapshot ? toRunPhase(nativeSnapshot.session.state) : previewPhase;
   const displayPhase =
-    nativePhase === 'finished' && completedRunKey !== null && dismissedRun === completedRunKey
+    phase === 'finished' && completedRunKey !== null && dismissedRun === completedRunKey
       ? 'idle'
-      : nativePhase;
-  const finishReview = () => {
-    if (completedRunKey !== null) {
-      try {
-        localStorage.setItem('liuying.completedRun.dismissed', completedRunKey);
-      } catch {
-        setCommandError('无法保存完成状态，请重试');
-        return;
-      }
-      setDismissedRun(completedRunKey);
-    }
-    setPreviewPhase('idle');
-    navigate('/agent', { replace: true });
-  };
+      : phase;
   useEffect(() => {
     setHoldingStop(false);
     return () => {
@@ -89,51 +75,6 @@ export function RunningPage() {
     document.body.scrollTop = 0;
   }, [displayPhase]);
 
-  useEffect(() => {
-    if (!confirmingStop) return;
-    const trigger = stopTriggerRef.current;
-    continueRunRef.current?.focus();
-
-    return () => {
-      if (trigger?.isConnected) trigger.focus();
-    };
-  }, [confirmingStop]);
-
-  useEffect(() => {
-    if (displayPhase !== 'running' && displayPhase !== 'paused' && confirmingStop) {
-      setConfirmingStop(false);
-    }
-  }, [confirmingStop, displayPhase]);
-
-  const closeStopDialog = () => setConfirmingStop(false);
-
-  const handleStopDialogKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      closeStopDialog();
-      return;
-    }
-    if (event.key !== 'Tab') return;
-
-    const focusable = Array.from(
-      event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not([disabled])'),
-    );
-    const first = focusable[0];
-    const last = focusable.at(-1);
-    if (!first || !last) return;
-
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first.focus();
-    } else if (!focusable.includes(document.activeElement as HTMLButtonElement)) {
-      event.preventDefault();
-      first.focus();
-    }
-  };
-
   const acceptCommandResult = (result: ResultPayload) => {
     if (result.status !== 'rejected') return;
     setCommandError(
@@ -146,6 +87,24 @@ export function RunningPage() {
     void sendNativeCommand(command, {})
       .then(acceptCommandResult)
       .catch(() => setCommandError('原生跑步服务暂时不可用'));
+  };
+
+  const beginStopHold = () => {
+    if (stopPending || stopHoldTimer.current !== null) return;
+    setHoldingStop(true);
+    stopHoldTimer.current = setTimeout(() => {
+      cancelStopHold();
+      if (isPreview) {
+        setPreviewPhase('finished');
+        return;
+      }
+      setStopPending(true);
+      setCommandError(null);
+      void sendNativeCommand('run.stop', {})
+        .then(acceptCommandResult)
+        .catch(() => setCommandError('原生跑步服务暂时不可用'))
+        .finally(() => setStopPending(false));
+    }, 1200);
   };
 
   const requestRunningPermission = () => {
@@ -223,8 +182,10 @@ export function RunningPage() {
     return (
       <section className={`${styles.page} ${styles.finishedScorecardPage}`}>
         <h1 className="sr-only">跑步</h1>
-        <div className={styles.finishedScorecard} data-testid="running-finished-scorecard">
+        <nav className={styles.readinessNav} aria-label="跑步导航">
           <RunBackLink />
+        </nav>
+        <div className={styles.finishedScorecard} data-testid="running-finished-scorecard">
           <header className={styles.finishedScorecardHeader}>
             <span>
               <Check size={15} weight="bold" aria-hidden="true" />
@@ -317,7 +278,23 @@ export function RunningPage() {
           </p>
 
           <div className={styles.finishedScorecardActions}>
-            <button type="button" className={styles.completeButton} onClick={finishReview}>
+            <button
+              type="button"
+              className={styles.finishedReviewLink}
+              onClick={() => {
+                if (completedRunKey !== null) {
+                  try {
+                    localStorage.setItem('liuying.completedRun.dismissed', completedRunKey);
+                  } catch {
+                    setCommandError('无法保存完成状态，请重试');
+                    return;
+                  }
+                  setDismissedRun(completedRunKey);
+                }
+                setPreviewPhase('idle');
+                navigate('/agent', { replace: true });
+              }}
+            >
               <Check size={18} weight="bold" aria-hidden="true" />
               完成
             </button>
@@ -466,13 +443,16 @@ export function RunningPage() {
     return (
       <section className={`${styles.page} ${styles.readinessPage}`}>
         <h1 className="sr-only">跑步</h1>
+        <nav className={styles.readinessNav} aria-label="跑步导航">
+          <BackLink to="/agent" label="返回聊天" inverse />
+          <Link to="/history">历史记录</Link>
+        </nav>
         <div
           className={styles.readinessConsole}
           data-testid="running-readiness-console"
           aria-label="跑前状态仪表"
         >
           {isPreview && <PreviewBadge />}
-          <RunBackLink />
           <header className={styles.readinessHeader}>
             <h2>{heading}</h2>
             <span
@@ -721,25 +701,23 @@ export function RunningPage() {
     <section
       className={`${styles.page} ${styles.activeConsolePage} ${paused ? styles.pausedPage : ''}`}
     >
-      <div
-        className={styles.activeRunLayout}
-        inert={confirmingStop ? true : undefined}
-        aria-hidden={confirmingStop || undefined}
-      >
+      <div className={styles.activeRunLayout}>
         <h1 className="sr-only">跑步</h1>
         <div
           className={styles.activeRunConsole}
           data-testid="running-active-console"
           data-paused={paused || undefined}
         >
-          <RunBackLink />
-          <header className={styles.activeRunHeader}>
-            <div className={styles.activeRunStatus} role="status">
-              <span data-paused={paused || undefined} aria-hidden="true" />
-              <strong>{paused ? '已暂停' : isPreview ? '跑步交互预览' : '跑步中'}</strong>
-            </div>
-            <time>{elapsed}</time>
-          </header>
+          <div className={styles.activeRunTop}>
+            <RunBackLink />
+            <header className={styles.activeRunHeader}>
+              <div className={styles.activeRunStatus} role="status">
+                <span data-paused={paused || undefined} aria-hidden="true" />
+                <strong>{paused ? '已暂停' : isPreview ? '跑步交互预览' : '跑步中'}</strong>
+              </div>
+              <time>{elapsed}</time>
+            </header>
+          </div>
 
           <div className={styles.activeSourceRail} aria-label="数据源状态">
             <span
@@ -897,6 +875,7 @@ export function RunningPage() {
         <div className={styles.activeRunControls}>
           <button
             type="button"
+            aria-label={paused ? '继续' : '暂停'}
             onClick={() =>
               isPreview
                 ? setPreviewPhase(paused ? 'running' : 'paused')
@@ -908,72 +887,51 @@ export function RunningPage() {
             ) : (
               <Pause size={18} weight="fill" aria-hidden="true" />
             )}
-            <span>{paused ? '继续' : '暂停'}</span>
           </button>
           <button
-            ref={stopTriggerRef}
             type="button"
+            aria-label="结束"
             data-holding={holdingStop}
+            aria-description="长按结束，松开取消"
+            disabled={stopPending}
             onPointerDown={(event) => {
-              if (!paused || event.button !== 0) return;
-              cancelStopHold();
-              setHoldingStop(true);
-              stopHoldTimer.current = setTimeout(() => {
-                cancelStopHold();
-                setConfirmingStop(true);
-              }, 1200);
+              if (event.button === 0) beginStopHold();
+            }}
+            onPointerMove={(event) => {
+              const bounds = event.currentTarget.getBoundingClientRect();
+              if (
+                event.clientX < bounds.left ||
+                event.clientX > bounds.right ||
+                event.clientY < bounds.top ||
+                event.clientY > bounds.bottom
+              ) cancelStopHold();
             }}
             onPointerUp={cancelStopHold}
             onPointerCancel={cancelStopHold}
             onPointerLeave={cancelStopHold}
             onBlur={cancelStopHold}
-            onClick={(event) => {
-              if (!paused || event.detail === 0) setConfirmingStop(true);
+            onContextMenu={(event) => event.preventDefault()}
+            onKeyDown={(event) => {
+              if (event.key !== ' ' && event.key !== 'Enter') return;
+              event.preventDefault();
+              if (!event.repeat) beginStopHold();
+            }}
+            onKeyUp={(event) => {
+              if (event.key !== ' ' && event.key !== 'Enter') return;
+              event.preventDefault();
+              cancelStopHold();
             }}
           >
             <Stop size={18} weight="fill" aria-hidden="true" />
-            <span>结束</span>
+            {holdingStop && (
+              <svg className={styles.stopHoldRing} viewBox="0 0 64 64" aria-hidden="true">
+                <circle cx="32" cy="32" r="28" pathLength="1" />
+              </svg>
+            )}
           </button>
         </div>
       </div>
 
-      {confirmingStop && (
-        <div className={styles.dialogBackdrop}>
-          <div
-            className={styles.stopDialog}
-            role="alertdialog"
-            aria-modal="true"
-            aria-labelledby="stop-title"
-            aria-describedby="stop-description"
-            onKeyDown={handleStopDialogKeyDown}
-          >
-            <p className="eyebrow">确认操作</p>
-            <h2 id="stop-title">结束本次跑步？</h2>
-            <p id="stop-description">结束后会保存当前数据，Health Connect 同步结果会单独显示。</p>
-            <div>
-              <button
-                ref={continueRunRef}
-                className="quiet-button"
-                type="button"
-                onClick={closeStopDialog}
-              >
-                继续跑
-              </button>
-              <button
-                className="danger-button"
-                type="button"
-                onClick={() => {
-                  setConfirmingStop(false);
-                  if (isPreview) setPreviewPhase('finished');
-                  else runNativeCommand('run.stop');
-                }}
-              >
-                确认结束
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </section>
   );
 }

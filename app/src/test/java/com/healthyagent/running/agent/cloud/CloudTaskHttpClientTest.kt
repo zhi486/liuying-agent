@@ -48,6 +48,60 @@ class CloudTaskHttpClientTest {
         error("应该失败")
     }
 
+    @Test fun 摘要能力查询使用鉴权GET且旧服务仍可使用旧协议() = runBlocking {
+        for ((code, body, expected) in listOf(
+            Triple(200, """{"conversationVersions":["conversation_v1","conversation_v2"]}""", true),
+            Triple(200, """{"conversationVersions":["conversation_v1"]}""", false),
+            Triple(404, """{"error":"not_found"}""", false),
+        )) {
+            server.enqueue(MockResponse().setResponseCode(code).setHeader("Content-Type", "application/json").setBody(body))
+            assertEquals(expected, client.supportsConversationV2(identity))
+            val request = requireNotNull(server.takeRequest(2, TimeUnit.SECONDS))
+            assertEquals("GET", request.method)
+            assertEquals("/v1/agent/capabilities", request.path)
+            assertEquals("Bearer ${bearer.value}", request.getHeader("Authorization"))
+            assertEquals(0L, request.bodySize)
+        }
+    }
+
+    @Test fun 摘要估算只读且未知冲突与旧服务不返回零费用() = runBlocking {
+        val id = "11111111-1111-4111-8111-111111111111"
+        val known = """{"purpose":"conversation_summary","currency":"USD","inputTokens":100,"outputTokens":10,"estimatedMicros":42,"receiptConflict":false}"""
+        for ((code, body, expected) in listOf(
+            Triple(200, known, 42L),
+            Triple(200, known.replace("false", "true"), null),
+            Triple(200, """{"purpose":"conversation_summary","currency":"USD","inputTokens":null,"outputTokens":null,"estimatedMicros":null,"receiptConflict":false}""", null),
+            Triple(404, """{"error":"not_found"}""", null),
+        )) {
+            server.enqueue(MockResponse().setResponseCode(code).setHeader("Content-Type", "application/json").setBody(body))
+            assertEquals(expected, client.summaryEstimate(identity, id))
+            val request = requireNotNull(server.takeRequest(2, TimeUnit.SECONDS))
+            assertEquals("GET", request.method)
+            assertEquals("/v1/agent/summaries/$id/usage", request.path)
+            assertEquals("Bearer ${bearer.value}", request.getHeader("Authorization"))
+            assertEquals(0L, request.bodySize)
+        }
+    }
+
+    @Test fun 摘要生成只接受服务端明确声明且与会话版本独立() = runBlocking {
+        for ((body, expected) in listOf(
+            """{"conversationVersions":["conversation_v1","conversation_v2"]}""" to false,
+            """{"conversationVersions":["conversation_v1"],"summaryGeneration":"summary_v1"}""" to true,
+        )) {
+            server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody(body))
+            assertEquals(expected, client.supportsSummaryGeneration(identity))
+        }
+    }
+
+    @Test fun 摘要能力查询拒绝畸形协议与认证失败() = runBlocking {
+        server.enqueue(MockResponse().setHeader("Content-Type", "application/json")
+            .setBody("""{"conversationVersions":["conversation_v1",2]}"""))
+        assertEquals("invalid_response", failure { client.supportsConversationV2(identity) }.code)
+        server.enqueue(MockResponse().setResponseCode(401).setHeader("Content-Type", "application/json")
+            .setBody("""{"error":"unauthenticated"}"""))
+        assertEquals("unauthenticated", failure { client.supportsConversationV2(identity) }.code)
+    }
+
     @Test fun 清理只向原请求键发送空POST并验证匹配回执且重复调用不创建任务() = runBlocking {
         val requestId = "11111111-1111-4111-8111-111111111111"
         repeat(2) {

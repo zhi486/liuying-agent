@@ -1127,17 +1127,17 @@
   z-index: 1;
   display: flex;
   flex-direction: column;
-  width: var(--chat-drawer-width, min(86vw, 21rem));
+  width: var(--chat-drawer-width, min(100vw, 34rem));
   margin-left: max(0px, calc((100vw - 34rem) / 2));
   transform: translateX(
-    calc(var(--chat-drawer-x, 0px) - var(--chat-drawer-width, min(86vw, 21rem)))
+    calc(var(--chat-drawer-x, 0px) - var(--chat-drawer-width, min(100vw, 34rem)))
   );
   transition: transform 240ms cubic-bezier(0.22, 0.7, 0.2, 1);
   height: 100%;
   min-height: 0;
   flex-shrink: 0;
   padding: env(safe-area-inset-top) 0.95rem env(safe-area-inset-bottom);
-  background: var(--canvas, #fff);
+  background: var(--canvas);
   border-radius: var(--radius-none) var(--radius-drawer) var(--radius-drawer) var(--radius-none);
   overflow: hidden;
   box-shadow: 0.5rem 0 2rem -1rem var(--shadow);
@@ -1222,19 +1222,8 @@
   text-align: left;
 }
 
-.sidebarFooter > span:nth-child(2) {
+.sidebarFooter > span {
   flex: 1;
-}
-
-.profileMark {
-  display: grid;
-  width: 2rem;
-  height: 2rem;
-  flex: none;
-  place-items: center;
-  border-radius: var(--radius-circle);
-  background: var(--accent-soft);
-  color: var(--accent);
 }
 
 .managementTitle {
@@ -1513,7 +1502,7 @@
 }
 .voicePanel button,
 .voiceDismiss {
-  min-height: 44px;
+  min-height: var(--button-compact-min-height, 44px);
   padding: 0.4rem 0.65rem;
   border: 1px solid var(--line);
   border-radius: var(--radius-button);
@@ -1648,7 +1637,7 @@
 :global(.app-shell-agent),
 .sidebarOverlay,
 .toolsOverlay {
-  --agent-canvas: #ffffff;
+  --agent-canvas: var(--light-page-white);
   --agent-surface: #f5f5f4;
   --agent-surface-strong: #ececea;
   --agent-raised: #ffffff;
@@ -2145,14 +2134,6 @@
   font-size: 0.82rem;
 }
 
-.profileMark {
-  width: 1.8rem;
-  height: 1.8rem;
-  border-radius: var(--radius-circle);
-  background: var(--agent-ink);
-  color: var(--agent-on-ink);
-}
-
 .voicePanel,
 .voiceToast {
   border: 1px solid var(--agent-line);
@@ -2382,7 +2363,7 @@
 .page .agentTurnContext .userMessage {
   font-size: 0.94rem;
   font-weight: 620;
-  line-height: 1.65;
+  line-height: var(--leading-body);
   white-space: pre-wrap;
 }
 
@@ -2554,6 +2535,7 @@
 
 .sidebar {
   color: var(--agent-text);
+  background: var(--agent-canvas);
 }
 
 .sidebar .accountHeader {
@@ -2584,14 +2566,20 @@
   margin: 0.55rem 0 0.7rem;
   padding: 0.65rem;
   border-radius: var(--radius-button);
-  background: var(--agent-ink);
-  color: var(--agent-on-ink);
+  border: 1px solid var(--agent-line-strong);
+  background: var(--agent-surface-strong);
+  color: var(--agent-text);
   font-size: 0.82rem;
   font-weight: 600;
 }
 
-.sidebar .sidebarAction:hover {
-  background: var(--agent-ink-hover);
+.sidebar .sidebarAction:enabled:hover {
+  background: var(--agent-raised);
+}
+
+.sidebar .sidebarAction:disabled {
+  background: transparent;
+  color: var(--agent-text-muted);
 }
 
 .sidebar .sidebarSectionTitle,
@@ -2641,13 +2629,9 @@
 
 .sidebar .sidebarFooter {
   min-height: 3.5rem;
-  padding: 0.45rem 0.25rem;
-  border-top: 1px solid var(--agent-line-strong);
-  background: var(--agent-surface);
-}
-
-.sidebar .profileMark {
-  border-radius: var(--radius-circle);
+  padding: 0.45rem 0.65rem;
+  border-top: 1px solid var(--line);
+  background: transparent;
 }
 
 .sidebar .sidebarEmpty,
@@ -3085,7 +3069,7 @@
 :global(.app-shell-agent),
 .sidebarOverlay,
 .toolsOverlay {
-  --agent-canvas: #f6f6f3;
+  --agent-canvas: var(--agent-theme-canvas);
   --agent-surface: #edede9;
   --agent-surface-strong: #e2e2dd;
   --agent-raised: #ffffff;
@@ -3275,7 +3259,7 @@
 .page .agentTurnContext .userMessage {
   font-size: 0.93rem;
   font-weight: 560;
-  line-height: 1.65;
+  line-height: var(--leading-body);
 }
 
 .page .agentReadingArea {
@@ -3567,8 +3551,8 @@
     border-radius: var(--radius-pill);
     background: var(--mobile-glass);
     box-shadow: var(--mobile-highlight), var(--mobile-shadow);
-    -webkit-backdrop-filter: blur(18px) saturate(112%);
-    backdrop-filter: blur(18px) saturate(112%);
+    -webkit-backdrop-filter: blur(var(--blur-glass)) saturate(112%);
+    backdrop-filter: blur(var(--blur-glass)) saturate(112%);
   }
 
   :global(.app-content-agent) > :global(.active-run-link) {
@@ -3578,8 +3562,8 @@
     border-radius: var(--radius-card);
     background: var(--mobile-glass);
     box-shadow: var(--mobile-highlight);
-    -webkit-backdrop-filter: blur(18px) saturate(112%);
-    backdrop-filter: blur(18px) saturate(112%);
+    -webkit-backdrop-filter: blur(var(--blur-glass)) saturate(112%);
+    backdrop-filter: blur(var(--blur-glass)) saturate(112%);
   }
 
   .page .chatHeader {
@@ -3798,14 +3782,14 @@
   margin: 0;
   margin-left: auto;
   padding: 0.7rem 0.8rem;
-  border: 1px solid color-mix(in srgb, var(--agent-accent) 20%, var(--agent-line));
+  border: 1px solid var(--glass-border);
   border-radius: var(--radius-message) var(--radius-message) var(--radius-message-tail)
     var(--radius-message);
-  background: color-mix(in srgb, var(--agent-accent) 10%, var(--agent-surface));
+  background: var(--brand-selection-fill);
   color: var(--agent-text);
   font-size: 0.86rem;
   font-weight: 540;
-  line-height: 1.7;
+  line-height: var(--leading-message);
   text-align: left;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -3886,8 +3870,8 @@
   box-shadow:
     inset 0 1px 0 color-mix(in srgb, white 28%, transparent),
     0 18px 38px -34px rgb(0 0 0 / 48%);
-  -webkit-backdrop-filter: blur(18px) saturate(1.08);
-  backdrop-filter: blur(18px) saturate(1.08);
+  -webkit-backdrop-filter: blur(var(--blur-glass)) saturate(1.08);
+  backdrop-filter: blur(var(--blur-glass)) saturate(1.08);
 }
 
 :global(:root[data-theme='night']) .page .messageAssistantBubble {
@@ -3958,7 +3942,7 @@
 .page .messageBubbleTurn .messageActions summary:focus-visible,
 .page .messageBubbleTurn .messageAssistantGroup .messageMeta summary:focus-visible,
 .page .messageBubbleTurn > .taskControls button:focus-visible {
-  outline: 2px solid var(--agent-focus);
+  outline: var(--focus-ring-width) solid var(--agent-focus);
   outline-offset: 2px;
 }
 
@@ -4028,30 +4012,31 @@
   position: relative;
   display: grid;
   min-width: 0;
-  min-height: 4.25rem;
+  min-height: 3.5rem;
   grid-template-columns: minmax(0, 1fr) 2.75rem;
   align-items: stretch;
   gap: 0.12rem;
   overflow: hidden;
-  border: 1px solid var(--agent-line);
+  border: 1px solid transparent;
   border-radius: var(--radius-row);
-  background: color-mix(in srgb, var(--agent-raised) 72%, transparent);
+  background: transparent;
 }
 
 .sidebar .conversationRowC[data-current='true'] {
-  border-color: color-mix(in srgb, var(--agent-accent) 30%, var(--agent-line));
-  background: color-mix(in srgb, var(--agent-accent) 7%, var(--agent-raised));
+  border-color: transparent;
+  background: var(--brand-selection-fill);
 }
 
 .sidebar .conversationOpenC {
   display: grid;
   width: 100%;
   min-width: 0;
-  min-height: 4.25rem;
+  min-height: 3.5rem;
+  grid-template-columns: 1.5rem minmax(0, 1fr);
   align-content: center;
-  gap: 0.16rem;
+  gap: 0.16rem var(--space-2);
   margin: 0;
-  padding: 0.56rem 0.2rem 0.56rem 0.62rem;
+  padding: 0.38rem 0.2rem 0.38rem 0.62rem;
   border: 0;
   border-radius: var(--radius-row);
   background: transparent;
@@ -4059,6 +4044,23 @@
   text-align: left;
 }
 
+.sidebar .conversationIcon {
+  grid-row: span 2;
+  align-self: center;
+  color: var(--agent-accent);
+}
+
+.toolsSheet .referencePicker > summary {
+  display: flex;
+  width: 100%;
+  min-height: 48px;
+  align-items: center;
+  gap: var(--space-2);
+  padding-inline: var(--space-3);
+  border-radius: var(--radius-row);
+  background: var(--agent-surface);
+  color: var(--agent-text);
+}
 .sidebar .conversationOpenC[aria-current='page'] {
   border-radius: var(--radius-row);
   background: transparent;
@@ -4108,8 +4110,8 @@
 
 .sidebar .conversationActionC {
   display: grid;
-  width: 2.75rem;
-  min-width: 2.75rem;
+  width: var(--control-min);
+  min-width: var(--control-min);
   min-height: 2.75rem;
   place-items: center;
   align-self: center;
@@ -4136,7 +4138,7 @@
 
 .sidebar .conversationOpenC:focus-visible,
 .sidebar .conversationActionC:focus-visible {
-  outline: 2px solid var(--agent-focus);
+  outline: var(--focus-ring-width) solid var(--agent-focus);
   outline-offset: -2px;
 }
 
@@ -4149,7 +4151,7 @@
 @media (max-width: 340px) {
   .sidebar .conversationRowC,
   .sidebar .conversationOpenC {
-    min-height: 4.55rem;
+    min-height: 3.5rem;
   }
 
   .sidebar .conversationRowC {
@@ -4189,7 +4191,7 @@
   padding: 1.1rem;
   border-radius: var(--radius-sheet) var(--radius-sheet) var(--radius-none) var(--radius-none);
   background: var(--agent-surface-strong);
-  backdrop-filter: blur(16px);
+  backdrop-filter: blur(var(--blur-sheet));
   overflow-wrap: anywhere;
 }
 
@@ -4218,7 +4220,7 @@
   overflow: hidden;
   color: var(--agent-text);
   font-size: 0.92rem;
-  font-weight: 700;
+  font-weight: var(--weight-strong);
   line-height: 1.45;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -4235,8 +4237,8 @@
   border-radius: var(--radius-card);
   background: color-mix(in srgb, var(--agent-raised) 82%, transparent);
   box-shadow: inset 0 1px 0 color-mix(in srgb, white 24%, transparent);
-  backdrop-filter: blur(18px) saturate(1.08);
-  -webkit-backdrop-filter: blur(18px) saturate(1.08);
+  backdrop-filter: blur(var(--blur-glass)) saturate(1.08);
+  -webkit-backdrop-filter: blur(var(--blur-glass)) saturate(1.08);
 }
 
 .sidebar .operationGroupB > h3 {
@@ -4366,7 +4368,7 @@
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  min-height: 2.75rem;
+  min-height: var(--control-min);
   padding: 0.5rem 0.62rem;
   border: 1px solid var(--agent-line-strong);
   border-radius: var(--radius-input);
@@ -4384,7 +4386,7 @@
 
 .sidebar .operationRenameB button,
 .sidebar .operationConfirmActionsB button {
-  min-height: 2.75rem;
+  min-height: var(--control-min);
   padding: 0.46rem 0.62rem;
   border: 1px solid var(--agent-line);
   border-radius: var(--radius-button);
@@ -4446,7 +4448,7 @@
 .sidebar .operationRenameB button:focus-visible,
 .sidebar .operationRenameB input:focus-visible,
 .sidebar .operationConfirmActionsB button:focus-visible {
-  outline: 2px solid var(--agent-focus);
+  outline: var(--focus-ring-width) solid var(--agent-focus);
   outline-offset: 2px;
 }
 
@@ -5150,8 +5152,8 @@
     border-color: var(--mobile-line);
     background: var(--mobile-glass);
     box-shadow: var(--mobile-highlight);
-    -webkit-backdrop-filter: blur(18px) saturate(112%);
-    backdrop-filter: blur(18px) saturate(112%);
+    -webkit-backdrop-filter: blur(var(--blur-glass)) saturate(112%);
+    backdrop-filter: blur(var(--blur-glass)) saturate(112%);
   }
 
   :global(.app-shell-agent) :global(.app-navigation) :global(.view-switch) {
@@ -5214,8 +5216,9 @@
     background: var(--composer-bg);
     color: var(--composer-text);
     box-shadow: var(--mobile-highlight), var(--mobile-shadow);
-    -webkit-backdrop-filter: blur(22px) saturate(116%);
-    backdrop-filter: blur(22px) saturate(116%);
+    /* 输入栏独占底部空间，滚动时无需重复采样背后的页面。 */
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 
   .page .composer:focus-within {
@@ -5340,7 +5343,7 @@
   display: grid;
   gap: 0.65rem;
   color: var(--text-muted);
-  font-size: 0.75rem;
+  font-size: var(--text-caption);
 }
 .executionSteps > li {
   position: relative;
@@ -5372,41 +5375,62 @@
   background: transparent;
   padding: 0;
 }
-.inlineSource > summary {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 12px;
-  height: 12px;
-  min-height: 12px;
-  padding: 0;
-  border-radius: var(--radius-circle);
-  background: #dedede;
-  color: #414141;
-  font-size: 0.4rem;
-  line-height: 1;
+.answerSources {
+  margin-top: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-row);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.answerSources > summary {
+  display: flex;
+  min-height: 48px;
+  align-items: center;
+  gap: var(--space-2);
+  padding-inline: var(--space-3);
   list-style: none;
   cursor: pointer;
 }
-.inlineSource > summary::-webkit-details-marker {
+
+.answerSources > summary::-webkit-details-marker {
   display: none;
 }
-.inlineSource > summary::before {
-  content: '';
-  position: absolute;
-  inset: -16px;
+
+.answerSourcesCaret {
+  margin-inline-start: auto;
+  flex: none;
 }
-.inlineSource > summary:focus-visible {
+
+.answerSources[open] .answerSourcesCaret {
+  transform: rotate(180deg);
+}
+
+.answerSources > summary:focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: 3px;
+  outline-offset: 2px;
 }
-.inlineSource[open] {
-  padding-bottom: 0.75rem;
+
+.answerSources > section {
+  padding: 0 var(--space-3) var(--space-3);
+  overflow-wrap: anywhere;
 }
-.inlineSource[open] > strong {
-  display: block;
-  margin-top: 0.75rem;
+
+.answerSources ol {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding-inline-start: 1.25rem;
 }
+
+.answerSources p {
+  margin: var(--space-1) 0;
+}
+
+.answerSources small {
+  color: var(--text-muted);
+}
+
 .answerToolbar {
   display: flex;
   align-items: center;
@@ -5415,47 +5439,44 @@
   font-size: 0.7rem;
   color: var(--text-muted);
 }
-.answerToolbar button {
+.answerToolbar button,
+.page .composer .latestOrb {
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: var(--icon-button-size, 44px);
+  height: var(--icon-button-size, 44px);
   border: 0;
   border-radius: var(--radius-circle);
   background: transparent;
   color: var(--text-muted);
-  cursor: pointer;
 }
 .answerToolbar button:hover {
   background: var(--surface);
 }
 .answerToolbar button:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: var(--focus-ring-width) solid var(--accent);
   outline-offset: 2px;
 }
 .page .composer {
   position: relative;
+  /* 回到最新按钮位于输入框上方，不能裁剪其点击区域。 */
+  overflow: visible;
 }
 .page .composer .latestOrb {
   position: absolute;
   right: 1rem;
   top: -54px;
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
   padding: 0;
-  border: 0;
+  /* 首次滚动时避免为浮动按钮光栅化模糊阴影。 */
+  border: 1px solid var(--agent-line);
   border-radius: var(--radius-circle);
-  background: var(--glass-strong);
+  background: var(--agent-raised);
   color: var(--text);
-  box-shadow: 0 4px 16px #0002;
-  backdrop-filter: blur(14px);
-  cursor: pointer;
+  box-shadow: none;
 }
 .page .composer .latestOrb:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
+  outline: var(--focus-ring-width, 2px) solid var(--accent);
+  outline-offset: var(--focus-ring-offset, 3px);
 }
 .knowledgeSegments {
   display: flex;
@@ -5530,7 +5551,7 @@
   cursor: not-allowed;
 }
 .page .knowledgeSegments button:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: var(--focus-ring-width) solid var(--accent);
   outline-offset: 2px;
 }
 
@@ -5652,4 +5673,561 @@
     position: absolute;
     inset: -4px;
   }
+}
+
+/* 手机对话采用单行输入，长草稿仍由文本框自身扩高。 */
+@media (max-width: 959px) {
+  .page
+    .composer:not(:has(> [data-testid='voice-status-slot'], > .composerContextChip)):has(
+      > textarea
+    ) {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) 44px 44px;
+    align-items: end;
+    gap: var(--space-1);
+    width: calc(100% - 2rem);
+    padding: var(--space-1);
+    border-radius: var(--radius-input);
+  }
+
+  .page
+    .composer:not(:has(> [data-testid='voice-status-slot'], > .composerContextChip))
+    > textarea {
+    grid-area: 1 / 2;
+    min-width: 0;
+    min-height: 40px;
+    padding-inline: var(--space-2);
+  }
+
+  .page
+    .composer:not(:has(> [data-testid='voice-status-slot'], > .composerContextChip))
+    > .composerFooter {
+    display: contents;
+  }
+
+  .page
+    .composer:not(:has(> [data-testid='voice-status-slot'], > .composerContextChip))
+    .toolsTrigger {
+    grid-area: 1 / 1;
+    background: var(--accent-soft);
+  }
+
+  .page
+    .composer:not(:has(> [data-testid='voice-status-slot'], > .composerContextChip))
+    .voiceTrigger {
+    grid-area: 1 / 3;
+  }
+
+  .page
+    .composer:not(:has(> [data-testid='voice-status-slot'], > .composerContextChip))
+    .sendButton {
+    grid-area: 1 / 4;
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+    border-radius: var(--radius-circle);
+  }
+
+  .page
+    .composer:not(:has(> [data-testid='voice-status-slot'], > .composerContextChip))
+    .sendButton:disabled {
+    background: var(--accent-soft);
+  }
+
+  .page
+    .composer:not(:has(> [data-testid='voice-status-slot'], > .composerContextChip))
+    > .availability {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 959px) {
+  .page:has(.conversation[data-empty='true']) .chatHeader {
+    position: relative;
+    grid-template-columns: 44px minmax(0, 1fr) 44px 4rem;
+    box-shadow: none;
+  }
+
+  .page:has(.conversation[data-empty='true']) .chatHeaderIdentity {
+    position: absolute;
+    inset-inline-start: 50%;
+    width: max-content;
+    transform: translateX(-50%);
+    pointer-events: none;
+  }
+
+  .page:has(.conversation[data-empty='true']) .chatHeaderIdentity::before,
+  .page:has(.conversation[data-empty='true']) .chatHeader .chatSubtitle {
+    display: none;
+  }
+
+  .page:has(.conversation[data-empty='true']) .chatHeader .newChatButton {
+    grid-column: 3;
+  }
+
+  .page:has(.conversation[data-empty='true']) .chatHeader :global(.app-navigation) {
+    grid-column: 4;
+  }
+}
+
+@media (max-width: 959px) {
+  :global(.app-shell-agent)
+    .page:has(.conversation[data-empty='true'])
+    .chatHeader
+    :global(.view-switch) {
+    padding-inline: var(--space-1);
+    white-space: nowrap;
+  }
+}
+
+.toolsSheet[data-expanded] {
+  height: calc(var(--tools-viewport-height, 100dvh) * 0.5);
+  max-height: none;
+  transition: height var(--motion-page-forward) var(--ease-out);
+}
+
+.toolsSheet[data-expanded='true'] {
+  height: var(--tools-viewport-height, 100dvh);
+}
+
+.toolsSheetHandle {
+  display: grid;
+  width: 100%;
+  min-height: 44px;
+  flex: none;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  touch-action: none;
+  cursor: ns-resize;
+}
+
+.toolsSheetHandle span {
+  width: 2.25rem;
+  height: 0.25rem;
+  border-radius: var(--radius-pill);
+  background: var(--agent-text-muted);
+}
+
+.toolsSheetHandle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
+}
+
+@media (max-width: 959px) {
+  .page .chatHeaderIdentity :is(.chatTitle, .chatSubtitle) {
+    max-inline-size: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 959px) {
+  .page .chatHeader {
+    grid-template-columns: 44px minmax(0, 1fr) 44px 4rem;
+  }
+
+  .page .chatHeaderIdentity {
+    padding-inline-start: 0;
+  }
+
+  .page .chatHeader span.chatSubtitle {
+    display: none;
+  }
+
+  :global(.app-shell-agent) .page .chatHeader :global(.view-switch) {
+    padding-inline: var(--space-1);
+    white-space: nowrap;
+  }
+}
+
+.conversationSkeleton {
+  width: 100%;
+}
+
+.conversationSkeleton .messageBubbleTurn {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.conversationSkeleton .messageUserBubble {
+  min-width: min(8rem, 55%);
+}
+
+.conversationSkeleton .messageAssistantBubble {
+  width: min(100%, 26rem);
+}
+
+.skeletonLine {
+  display: inline-block;
+  width: 100%;
+  height: 0.72em;
+  vertical-align: middle;
+  border-radius: var(--radius-line);
+  background: var(--agent-line-strong);
+}
+
+.skeletonLine:last-child:not(:first-child) {
+  width: 70%;
+}
+
+.page .chatHeader {
+  position: relative;
+}
+
+.page .chatHeader .chatRunLink {
+  position: absolute;
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: var(--radius-button);
+  color: var(--agent-text);
+  font-size: 1rem;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.page .chatHeader .chatRunLink:focus-visible {
+  outline: 2px solid var(--agent-accent);
+}
+
+.page .chatHeader .newChatButton,
+.page:has(.conversation[data-empty='true']) .chatHeader .newChatButton {
+  grid-column: -2 / -1;
+  display: grid;
+  width: 44px;
+  place-items: center;
+  justify-self: end;
+  padding: 0;
+}
+
+@media (max-width: 959px) {
+  .page .chatHeader,
+  .page:has(.conversation[data-empty='true']) .chatHeader {
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+    column-gap: var(--space-1);
+    border-bottom-color: transparent;
+    background: var(--agent-canvas);
+    box-shadow: none;
+  }
+
+  .page .composer:not(:has(> [data-testid='voice-status-slot'], > .composerContextChip)) {
+    grid-template-columns: 44px minmax(0, 1fr) 44px 44px;
+    column-gap: var(--space-1);
+    padding-inline: 0;
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .page .composer:focus-within {
+    border-color: transparent;
+    outline: none;
+    box-shadow: none;
+  }
+
+  .page
+    .composer:not(:has(> [data-testid='voice-status-slot'], > .composerContextChip))
+    > textarea {
+    grid-column: 2 / 3;
+    padding-inline: var(--space-2);
+    border: 0;
+    box-shadow: inset 0 0 0 1px var(--agent-line);
+    border-radius: var(--radius-input-pill);
+    background: var(--agent-canvas);
+  }
+
+  .page
+    .composer:not(:has(> [data-testid='voice-status-slot'], > .composerContextChip))
+    .voiceInput {
+    grid-area: 1 / 3;
+    z-index: 1;
+  }
+
+  .page .composer :is(.toolsTrigger, .sendButton) {
+    justify-self: center;
+    border-radius: var(--radius-circle);
+  }
+
+  .page
+    .composer:not(:has(> [data-testid='voice-status-slot'], > .composerContextChip))
+    .sendButton {
+    border-color: transparent;
+    background: var(--accent);
+    color: var(--accent-ink);
+  }
+
+  .page
+    .composer:not(:has(> [data-testid='voice-status-slot'], > .composerContextChip))
+    .sendButton:disabled {
+    background: var(--accent-hover);
+    color: var(--accent-ink);
+  }
+
+  :global(:root[data-theme='night'])
+    .page
+    .composer:not(
+      :has(> [data-testid='voice-status-slot'], > .composerContextChip, > textarea[data-multiline])
+    ) {
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .page .composer:has(> textarea[data-multiline]) {
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .page .composer:has(> textarea[data-multiline]):focus-within {
+    outline: none;
+    border-color: transparent;
+    box-shadow: none;
+  }
+
+  .page .composer:has(> textarea[data-multiline]) > textarea {
+    grid-area: auto / 1 / auto / -1;
+    min-width: 0;
+    min-height: calc(2lh + 2 * var(--space-3));
+    max-height: clamp(5rem, calc(var(--chat-viewport-height, 100vh) / 4), 8.5rem);
+    padding: var(--space-3);
+    border: 0;
+    border-radius: var(--radius-input);
+    background: var(--agent-canvas);
+    box-shadow: inset 0 0 0 1px var(--agent-line-strong);
+  }
+
+  .page .composer:has(> textarea[data-multiline]) > textarea:focus {
+    box-shadow: inset 0 0 0 1px var(--agent-accent);
+  }
+
+  .page
+    .composer:has(> textarea[data-multiline]):not(
+      :has(> [data-testid='voice-status-slot'], > .composerContextChip)
+    ) {
+    grid-template-rows: auto 44px;
+    padding-inline: var(--space-1);
+  }
+
+  .page .composer:has(> textarea[data-multiline]) .toolsTrigger {
+    grid-area: 2 / 1;
+  }
+
+  .page .composer:has(> textarea[data-multiline]) .voiceInput {
+    grid-area: 2 / 3;
+  }
+
+  .page .composer:has(> textarea[data-multiline]) .sendButton {
+    grid-area: 2 / 4;
+  }
+}
+
+.page .messageBubbleTurn .messageAssistantGroup {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.page .messageAssistantBubble {
+  max-width: min(100%, 36rem);
+  border-color: transparent;
+  background: var(--agent-raised);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+:global(:root[data-theme='night']) .page .messageAssistantBubble {
+  box-shadow: none;
+}
+
+.answerSources > summary {
+  min-height: 44px;
+}
+
+.toolsSheetBody .referencePicker > summary {
+  background: var(--agent-raised);
+  font-weight: 640;
+}
+
+.toolsSheetBody .referencePicker > summary > svg:first-child {
+  color: var(--agent-accent);
+  flex: none;
+}
+
+.toolsEntryCaret {
+  margin-inline-start: auto;
+  color: var(--agent-text-muted);
+  flex: none;
+}
+
+.referencePicker[open] > summary > .toolsEntryCaret {
+  transform: rotate(90deg);
+}
+
+.toolsSheetBody > .saveButton {
+  background: transparent;
+  color: var(--agent-text);
+  border-color: var(--agent-line);
+}
+
+/* 添加面板采用入选稿的紧凑标题与三行入口。 */
+.toolsSheet {
+  background: var(--canvas-raised);
+}
+.toolsSheetHeader {
+  min-height: 3rem;
+  padding-inline: 1rem 0.65rem;
+  border-bottom: 0;
+  background: transparent;
+}
+.toolsSheetHeader h2 {
+  font-size: 1.12rem;
+  font-weight: 720;
+  letter-spacing: 0;
+}
+.toolsSheetBody {
+  align-content: start;
+  gap: var(--space-2);
+  padding: var(--space-2) 1rem max(1rem, env(safe-area-inset-bottom));
+}
+.toolsSheetBody .referencePicker > summary {
+  min-height: 44px;
+  gap: var(--space-3);
+  padding-inline: var(--space-3);
+  border: 0;
+  border-radius: var(--radius-row);
+  background: var(--surface);
+}
+.toolsSheetBody .referencePicker > summary > svg:first-child {
+  color: var(--agent-text);
+}
+.toolsSheetBody > .saveButton[hidden] {
+  display: none;
+}
+
+.page .composer .composerFooter .sendButton:enabled {
+  background: var(--brand-send);
+  color: var(--brand-action-ink);
+  border-color: transparent;
+}
+
+/* 天光仅透过会话浮层，正文与选中行使用各自的表面。 */
+:global(:root:not([data-theme='night'])) .sidebarOverlay[data-open='true'] .sidebar {
+  background: var(--brand-sidebar-daylight) var(--glass-strong);
+  background-size: 100% 15rem;
+  background-repeat: no-repeat;
+  -webkit-backdrop-filter: blur(var(--blur-glass));
+  backdrop-filter: blur(var(--blur-glass));
+}
+
+:global(:root:not([data-theme='night'])) .sidebar .sidebarFooter {
+  background: var(--brand-sidebar-daylight);
+  border-radius: var(--radius-row);
+  border-top-color: var(--glass-border);
+  box-shadow: inset 0 1px 0 var(--glass-border);
+}
+
+:global(:root:not([data-theme='night'])) .sidebar .conversationSearch {
+  background: var(--glass-strong);
+}
+
+.sidebar .sidebarAction:enabled {
+  background: var(--brand-sidebar-action);
+  color: var(--brand-action-ink);
+  border-color: transparent;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :global(:root:not([data-theme='night'])) .sidebarOverlay[data-open='true'] .sidebar,
+  :global(:root:not([data-theme='night'])) .sidebar .conversationSearch {
+    background: var(--light-page-white);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* 添加面板采用与会话侧栏一致的天光。已选入口独立使用淡渐变。 */
+:global(:root:not([data-theme='night'])) .toolsSheet {
+  background: var(--brand-sidebar-daylight) var(--glass-strong);
+  background-size: 100% min(14rem, 45%);
+  background-repeat: no-repeat;
+  -webkit-backdrop-filter: blur(var(--blur-sheet));
+  backdrop-filter: blur(var(--blur-sheet));
+}
+
+.toolsSheetBody .referencePicker > summary[data-selected='true'] {
+  background: var(--brand-selection-fill);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :global(:root:not([data-theme='night'])) .toolsSheet {
+    background: var(--light-page-white);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* 消息区始终独占一行，输入时只改变高度，工具栏保持原位。 */
+.page .composer[data-layout='stacked']:has(> :global(#agent-draft)) {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  background: var(--agent-canvas);
+  border: 1px solid var(--agent-line);
+  border-radius: var(--radius-panel);
+  box-shadow: none;
+}
+.page .composer[data-layout='stacked'] > :global(#agent-draft) {
+  width: 100%;
+  min-height: 44px;
+  max-height: min(calc(6lh + 20px), max(44px, 25dvh));
+  padding: 10px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+}
+.page .composer[data-layout='stacked']:has(> :global(#agent-draft):focus-visible) {
+  outline: 1px solid var(--agent-line-strong);
+  outline-offset: -1px;
+}
+.page .composer[data-layout='stacked'] .composerFooter {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  min-height: 44px;
+}
+.page .composer[data-layout='stacked'] .composerFooter .toolsTrigger {
+  margin-inline-end: auto;
+  background: transparent;
+}
+.page .composer[data-layout='stacked'] .composerFooter .voiceInput {
+  position: static;
+  display: flex;
+  width: 44px;
+  flex: none;
+  transform: none;
+}
+.page .composer[data-layout='stacked'] .composerFooter .sendButton {
+  margin-left: 0;
+  box-sizing: border-box;
+  border: 3px solid transparent;
+  background-clip: padding-box;
+  padding: 0;
+  border-radius: var(--radius-circle);
+  width: 44px;
+  height: 44px;
 }

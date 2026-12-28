@@ -1,0 +1,109 @@
+.manager {
+  margin-block: var(--space-3);
+  padding: var(--space-3);
+  background: var(--canvas-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  color: var(--text);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.manager summary,
+.actions,
+.hint {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+.manager summary,
+.hint {
+  justify-content: space-between;
+  min-height: var(--control-min);
+}
+.manager summary {
+  cursor: pointer;
+}
+.manager summary span,
+.hint {
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
+.manager summary span::after {
+  content: ' ＋';
+}
+.manager[open] summary span::after {
+  content: ' −';
+}
+.manager p,
+.manager pre,
+.manager label,
+.entry {
+  margin-block: var(--space-3);
+}
+.entry {
+  scroll-margin-block-start: calc(var(--control-min) + var(--space-8));
+  border-top: 1px solid var(--line);
+  padding-top: var(--space-3);
+}
+.manager label,
+.manager input,
+.manager textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  font: inherit;
+}
+.manager textarea,
+.manager pre {
+  background: var(--canvas);
+  color: var(--text);
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-input);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 32dvh;
+  overflow: auto;
+  font: inherit;
+}
+.pick input,
+.manager textarea {
+  margin-top: var(--space-2);
+}
+.manager button,
+.manager input::file-selector-button,
+.hint button {
+  cursor: pointer;
+  min-height: var(--control-min);
+  border: 1px solid var(--line);
+  background: var(--canvas);
+  border-radius: var(--radius-button);
+  color: var(--text);
+  padding-inline: var(--space-3);
+  font: inherit;
+}
+.manager button.primary,
+.manager button[aria-pressed='true'] {
+  background: var(--brand-action-fill);
+  color: var(--brand-action-ink);
+}
+.manager :focus-visible,
+.hint button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.hint {
+  flex: none;
+  padding-inline: var(--space-4);
+  flex-wrap: nowrap;
+}
+.hint span {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

@@ -1,4 +1,5 @@
 import type { KnowledgeRequest, KnowledgeCitation } from './knowledge-contracts.ts';
+import type { parseConversationV2 } from './conversation-v2.ts';
 import type { CostEstimate } from './cost-estimate.ts';
 
 export type RunSummary = Readonly<{
@@ -30,7 +31,7 @@ export type AgentTask = Readonly<{
   summaries: readonly RunSummary[];
   memoryContext?: MemoryContext;
   knowledge?: KnowledgeRequest;
-  conversation?: ConversationContext;
+  conversation?: ConversationContext | ReturnType<typeof parseConversationV2>;
   // 仅声明原生工具往返协议；实际授权仍由原手机逐次核验。
   memoryTools?: Readonly<{ version: 'native_memory_v1'; generation: string } |
     { version: 'native_memory_v2'; generation: string; factsAllowed: true }>;
@@ -91,6 +92,7 @@ export interface ModelPort {
     request: {
       requestId: string;
       instructions: string;
+      answerOnly?: true;
       messages: readonly ModelMessage[];
       tools: readonly { name: ToolCall['name']; description: string; parameters: unknown }[];
       limits: TokenLimits;

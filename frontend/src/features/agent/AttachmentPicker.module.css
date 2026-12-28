@@ -1,0 +1,62 @@
+.entry:disabled {
+  opacity: 0.55;
+}
+.entry {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  border-radius: var(--radius-circle);
+}
+.entry:active {
+  background: var(--brand-selection-fill);
+}
+:global(main) .card[data-file] {
+  display: flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: var(--space-2);
+  width: fit-content;
+  max-width: 100%;
+  margin: 0;
+  padding: 4px 0 4px 10px;
+  border: 1px solid var(--agent-line);
+  border-radius: var(--radius-row);
+  background: var(--glass-strong);
+}
+.preview {
+  display: flex;
+  flex: none;
+  color: var(--agent-accent);
+}
+.caption {
+  display: grid;
+  min-width: 0;
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+.caption small {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+.caption bdi,
+.caption small {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.card[data-file] button {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  color: inherit;
+  border: 0;
+  padding: 0;
+}

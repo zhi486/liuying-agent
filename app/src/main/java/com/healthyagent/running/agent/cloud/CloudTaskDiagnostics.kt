@@ -38,7 +38,9 @@ internal object CloudTaskDiagnostics {
 
     fun message(code: String): String = if (code == "memory_changed")
         "引用的记忆已修改、删除或失效，本次没有提交。请重新核对问题和上下文；不会自动重发。"
-    else when (code) {
+    else reason(code) + "可恢复查询原任务；不会自动重发问题。"
+
+    fun reason(code: String): String = when (code) {
         "dns_unavailable" -> "无法解析在线服务地址，请检查网络或 VPN。"
         "tls_failed" -> "安全连接失败，请检查设备时间、网络或 VPN。"
         "network_timeout" -> "连接或读取在线服务超时。"
@@ -53,5 +55,5 @@ internal object CloudTaskDiagnostics {
         "unavailable" -> "云端服务暂不可用。"
         "poll_exhausted", "deadline" -> "本轮查询已结束，尚未拿到最终结果。"
         else -> "在线操作异常，尚未确认云端状态。"
-    } + "可恢复查询原任务；不会自动重发问题。"
+    }
 }

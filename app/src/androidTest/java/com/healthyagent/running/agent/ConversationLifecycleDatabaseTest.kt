@@ -263,7 +263,7 @@ class ConversationLifecycleDatabaseTest {
     }
 
     private fun open(file: File) = Room.databaseBuilder(context, AgentDatabase::class.java, file.absolutePath)
-        .addMigrations(AgentDatabase.MIGRATION_12_13, AgentDatabase.MIGRATION_13_14, AgentDatabase.MIGRATION_14_15, AgentDatabase.MIGRATION_15_16).build()
+        .addMigrations(AgentDatabase.MIGRATION_12_13, AgentDatabase.MIGRATION_13_14, AgentDatabase.MIGRATION_14_15, AgentDatabase.MIGRATION_15_16, AgentDatabase.MIGRATION_16_17, AgentDatabase.MIGRATION_17_18).build()
 
     @Test fun 十二到十三增量迁移保留会话原文用量与独立数据且归档默认关闭() = runBlocking {
         database.close()

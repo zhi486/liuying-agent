@@ -3,6 +3,11 @@ package com.healthyagent.running.agent.cloud
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 
+internal fun validCloudTaskDeadline(accepted: Long, deadline: Long): Boolean =
+    accepted in 0..9007199254710991L &&
+        deadline <= 9007199254740991L &&
+        (deadline == accepted + 30_000L || deadline == accepted + 60_000L)
+
 class CloudTaskFailure(val code: String) : IllegalStateException("云任务操作失败：$code") {
     init { require(code in setOf("invalid_request", "unauthenticated", "not_found", "conflict", "busy", "inactive", "request_expired", "unavailable", "invalid_response", "network_unavailable", "network_timeout", "dns_unavailable", "tls_failed", "credential_unavailable", "storage_unavailable", "memory_changed")) }
 }
@@ -18,7 +23,7 @@ data class CloudTaskResponse(
 
     fun validate(): CloudTaskResponse {
         require(CLOUD_UUID.matches(id))
-        require(acceptedAtMillis in 0..9007199254710991L && deadlineAtMillis == acceptedAtMillis + 30000 &&
+        require(validCloudTaskDeadline(acceptedAtMillis, deadlineAtMillis) &&
             updatedAtMillis in acceptedAtMillis..9007199254740991L)
         require(validStatus(status, reason))
         val allowedStates = when {

@@ -156,7 +156,20 @@ class MemoryToolExecutor(
         authorize()
         when (val call = MemoryToolPolicy.decode(name, args)) {
             is MemoryToolCall.Search -> {
-                val rows = dao.search(turn.ownerId, call.query)
+                // 优先保留原文匹配。多个主题没有整句命中时，按主题轮流取一条，避免新记录占满名额。
+                val exact = dao.search(turn.ownerId, call.query)
+                val rows = if (exact.isNotEmpty()) exact else {
+                    val topics = call.query.split('、', '，', ',', '；', ';')
+                        .map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+                    if (topics.size !in 2..5) emptyList() else {
+                        val groups = topics.map { topic ->
+                            authorize()
+                            dao.search(turn.ownerId, topic)
+                        }
+                        (0 until 5).flatMap { index -> groups.mapNotNull { it.getOrNull(index) } }
+                            .distinctBy { it.id }.take(5)
+                    }
+                }
                 authorize()
                 MemoryToolResult.Found(rows.map { it.record() })
             }
